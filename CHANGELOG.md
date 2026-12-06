@@ -4,7 +4,7 @@ Releases are tagged `vX.Y.Z` in this repository. Releases 0.1.0 to 0.4.0 were pu
 [benheise/Xenolith](https://github.com/benheise/Xenolith/releases) as `scan/vX.Y.Z`; their full
 notes are in [Xenolith's change log](https://github.com/benheise/Xenolith/blob/main/CHANGELOG.md).
 
-## 0.5.0 (unreleased)
+## 0.5.0 (6 December 2026)
 
 **Own repository.** The scanner moved out of `scan/` in benheise/Xenolith, with its history.
 - The Go module is `github.com/benheise/xenolith-scanner` (`go install
