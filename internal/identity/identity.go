@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/benheise/Xenolith/scan/internal/registry"
+	"github.com/benheise/xenolith-scanner/internal/registry"
 )
 
 // Guess is a prefilled product identity with the evidence behind it.

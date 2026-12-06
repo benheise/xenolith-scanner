@@ -1,0 +1,77 @@
+# Sync from Xenolith: refreshes the two snapshots the scanner embeds from the census
+# (benheise/Xenolith) and opens a pull request when they changed:
+#   internal/watchlist/watchlist.min.json  from catalog/components.yaml (watchlist names)
+#   internal/registry/products.min.json    from docs/data/products.json (product registry)
+# The scanner never goes online during a scan; this is the only place the census is read.
+name: Sync from Xenolith
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"   # Mondays, 07:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-xenolith
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: benheise/Xenolith
+          path: xenolith
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r tools/requirements.txt
+
+      - name: Export the snapshots
+        run: make snapshots XENOLITH=xenolith
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Tests still pass with the new snapshots
+        run: make test
+
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add internal/watchlist/watchlist.min.json internal/registry/products.min.json
+          if git diff --cached --quiet; then
+            echo "Snapshots already match Xenolith."
+            exit 0
+          fi
+          census=$(git -C xenolith rev-parse --short HEAD)
+          branch="sync/xenolith-${census}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "A pull request for Xenolith ${census} already exists."
+            exit 0
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync watchlist and product registry from Xenolith ${census}"
+          git push origin "$branch"
+          {
+            echo "Snapshots exported from benheise/Xenolith at \`${census}\`."
+            echo
+            echo '```'
+            git diff --stat HEAD~1
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --title "Sync from Xenolith ${census}" --body-file "$RUNNER_TEMP/body.md" \
+            --base "${{ github.ref_name }}" --head "$branch"

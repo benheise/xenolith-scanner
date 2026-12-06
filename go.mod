@@ -1,4 +1,4 @@
-module github.com/benheise/Xenolith/scan
+module github.com/benheise/xenolith-scanner
 
 go 1.26.8
 

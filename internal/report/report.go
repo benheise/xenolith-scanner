@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benheise/Xenolith/scan/internal/detect"
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
-	"github.com/benheise/Xenolith/scan/internal/identity"
+	"github.com/benheise/xenolith-scanner/internal/detect"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/identity"
 )
 
 // SubmitThreshold is the confidence below which a finding stays local unless kept in review.

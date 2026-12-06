@@ -17,7 +17,7 @@ jobs:
       - run: gh release download ${{ github.event.release.tag_name }} --pattern 'acme-fw-*.bin' --dir dist
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: benheise/Xenolith/scan/action@main
+      - uses: benheise/xenolith-scanner/action@main
         with:
           artifact: dist/acme-fw-${{ github.event.release.tag_name }}.bin
           supplier: Acme Networks
@@ -36,8 +36,9 @@ The report never leaves your repository; only the submission goes to Xenolith, a
 when you ask. Setting `submit` is the attestation that your organization permits
 publishing the list.
 
-Pin `ref` to a release tag (`scan/v0.1.0`) once one exists; `main` builds the current
-scanner from source with `go install`.
+Pin both the action and `ref` to a release tag (`benheise/xenolith-scanner/action@v0.5.0` with
+`ref: v0.5.0`) once one exists; `main` builds the current scanner from source with `go install`.
+Releases up to 0.4.0 were published from benheise/Xenolith under `scan/vX.Y.Z` tags.
 
 ## Scan attestation (optional)
 
@@ -50,7 +51,7 @@ from your workflow:
 
 ```
 cosign verify-blob-attestation --bundle submission.sigstore.json \
-  --type https://github.com/benheise/Xenolith/scan/attestation/v1 \
+  --type https://github.com/benheise/xenolith-scanner/attestation/v1 \
   --certificate-identity-regexp '^https://github.com/acme/firmware/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   submission.cdx.json

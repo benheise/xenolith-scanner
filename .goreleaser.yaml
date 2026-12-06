@@ -1,7 +1,6 @@
-# GoReleaser configuration for xenolith-scan (run from the scan/ directory; the
-# release workflow tags as scan/vX.Y.Z). Every binary is signed with Sigstore cosign
-# (keyless) and ships with a checksums file and its own SBOM; SLSA provenance is
-# attached by the workflow, which also publishes the release.
+# GoReleaser configuration for xenolith-scan (releases are tagged vX.Y.Z). Every binary
+# is signed with Sigstore cosign (keyless) and ships with a checksums file and its own
+# SBOM; SLSA provenance is attached by the workflow, which also publishes the release.
 version: 2
 project_name: xenolith-scan
 
@@ -37,7 +36,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [README.md]
+    files: [README.md, LICENSE]
 
 checksum:
   name_template: checksums.txt
@@ -56,14 +55,13 @@ signs:
     artifacts: checksum
     output: true
 
-# The release workflow publishes the GitHub release itself (under the scan/vX.Y.Z tag,
-# with scan/release-header.md and the scanner commits as notes): open-source GoReleaser
-# cannot publish under a prefixed tag, so it runs with --skip=publish and the
-# changelog is built by the workflow.
+# The release workflow publishes the GitHub release itself, with release-header.md and
+# the commits since the previous tag as notes, so GoReleaser runs with --skip=publish
+# and its changelog is off.
 release:
   github:
     owner: benheise
-    name: Xenolith
+    name: xenolith-scanner
   name_template: "xenolith-scan {{ .Version }}"
 
 changelog:

@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
-	"github.com/benheise/Xenolith/scan/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
 )
 
 // propose looks at every build of one component and prints candidates for rules:

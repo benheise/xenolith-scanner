@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/benheise/Xenolith/scan/internal/registry"
+	"github.com/benheise/xenolith-scanner/internal/registry"
 )
 
 const (

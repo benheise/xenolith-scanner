@@ -20,10 +20,10 @@ import (
 	"github.com/anchore/syft/syft/source/directorysource"
 	_ "modernc.org/sqlite" // Syft needs a registered sqlite driver for newer RPM databases
 
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
-	"github.com/benheise/Xenolith/scan/internal/notices"
-	"github.com/benheise/Xenolith/scan/internal/unpack"
-	"github.com/benheise/Xenolith/scan/internal/watchlist"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/notices"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/watchlist"
 )
 
 // Component is one detected third-party component after merging all layers.

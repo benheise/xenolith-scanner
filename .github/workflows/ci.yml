@@ -2,10 +2,8 @@ name: xenolith-scan tests
 
 on:
   pull_request:
-    paths: ["scan/**", "catalog/fingerprints.yaml", ".github/workflows/scan-ci.yml"]
   push:
     branches: [main]
-    paths: ["scan/**", "catalog/fingerprints.yaml", ".github/workflows/scan-ci.yml"]
 
 permissions:
   contents: read
@@ -22,28 +20,24 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: scan/go.mod
-          cache-dependency-path: scan/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
 
       - name: Embedded fingerprint pack matches the catalog
         shell: bash
-        run: cmp catalog/fingerprints.yaml scan/internal/fingerprint/pack.yaml
+        run: cmp catalog/fingerprints.yaml internal/fingerprint/pack.yaml
 
       - name: Vet
-        working-directory: scan
         run: go vet ./...
 
       - name: Unit tests
-        working-directory: scan
         run: go test ./...
 
       - name: Build
-        working-directory: scan
         run: go build -trimpath -o xenolith-scan${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/xenolith-scan
 
       - name: Smoke scan (synthetic artifact)
         shell: bash
-        working-directory: scan
         run: |
           python3 - <<'PY'
           import io, tarfile, zipfile
@@ -71,27 +65,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: scan/go.mod
-          cache-dependency-path: scan/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/checkout@v4
+        with:
+          repository: benheise/Xenolith
+          path: xenolith
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+      - run: pip install -r xenolith/requirements.txt
       - name: Build and scan
-        working-directory: scan
         run: |
           go build -o xenolith-scan ./cmd/xenolith-scan
           mkdir -p smoke/opt && printf 'THIRD-PARTY SOFTWARE NOTICES\n\n- zlib 1.2.13\n- OpenSSL 3.0.13\n- libxml2 2.11.5\n' > smoke/opt/THIRD-PARTY-NOTICES.txt
           tar czf smoke.tgz smoke
           ./xenolith-scan scan smoke.tgz --supplier Acme --product Smoke --version 1.0 --yes --attest --out smoke-out
       - name: The submission passes Xenolith's intake check
+        working-directory: xenolith
         run: |
           mkdir -p community/sboms/acme
-          cp scan/smoke-out/submission.cdx.json community/sboms/acme/smoke--1-0.cdx.json
+          cp ../smoke-out/submission.cdx.json community/sboms/acme/smoke--1-0.cdx.json
           python -m xenolith community --check
 
+      - name: The embedded watchlist snapshot matches Xenolith's watchlist
+        run: python3 tools/export_watchlist.py --xenolith xenolith --check || echo "::warning::internal/watchlist/watchlist.min.json is behind Xenolith's catalog/components.yaml; the Sync from Xenolith workflow opens a pull request to update it"
+
       - name: Submissions validate against the official CycloneDX 1.6 and 1.7 and SPDX 3.0.1 schemas
-        working-directory: scan
         run: |
           pip install jsonschema referencing
           ./xenolith-scan scan smoke.tgz --supplier Acme --product Smoke --version 1.0 --yes --attest --cyclonedx 1.7 --out smoke-out-17
@@ -117,7 +117,6 @@ jobs:
           PY
 
       - name: SBOM quality gate (sbomqs)
-        working-directory: scan
         run: |
           go install github.com/interlynk-io/sbomqs@v1.3.0
           score=$("$(go env GOPATH)/bin/sbomqs" score smoke-out/submission.cdx.json | sed -n 's/.*Score:\([0-9.]*\).*/\1/p' | head -1)
@@ -128,7 +127,6 @@ jobs:
           python3 -c "import sys; s=float('$score'); sys.exit(0 if s >= 5.5 else 1)"
 
       - name: blint deep mode (real blint, in the bubblewrap sandbox)
-        working-directory: scan
         run: |
           sudo apt-get install -y -q bubblewrap
           pip install blint==4.1.1

@@ -4,7 +4,7 @@
 // packages (Debian, Alpine, OpenWrt) and npm tarballs, unpacks them with the scanner's
 // own unpacker and runs the pack over them.
 //
-//	xenolith-factory validate [-only busybox,dropbear] [-config ../catalog/factory.yaml]
+//	xenolith-factory validate [-only busybox,dropbear] [-config catalog/factory.yaml]
 //	    runs every component's rules over its packages and writes
 //	    catalog/fingerprint_checks.json: per build, found / wrong version / missed.
 //	xenolith-factory negative [-config ...]
@@ -66,8 +66,8 @@ type common struct {
 }
 
 func (c *common) register(fs *flag.FlagSet) {
-	fs.StringVar(&c.config, "config", "../catalog/factory.yaml", "factory configuration")
-	fs.StringVar(&c.pack, "pack", "../catalog/fingerprints.yaml", "fingerprint pack to check")
+	fs.StringVar(&c.config, "config", "catalog/factory.yaml", "factory configuration")
+	fs.StringVar(&c.pack, "pack", "catalog/fingerprints.yaml", "fingerprint pack to check")
 	fs.StringVar(&c.cache, "cache", defaultCache(), "download cache")
 	fs.IntVar(&c.jobs, "jobs", 4, "parallel downloads")
 }

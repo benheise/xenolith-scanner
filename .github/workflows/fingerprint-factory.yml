@@ -40,8 +40,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: scan/go.mod
-          cache-dependency-path: scan/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
 
       - name: Restore the download cache
         uses: actions/cache@v4
@@ -51,7 +51,6 @@ jobs:
           restore-keys: factory-
 
       - name: Validate the pack against real builds
-        working-directory: scan
         env:
           ONLY: ${{ inputs.only }}
         run: |
@@ -60,7 +59,6 @@ jobs:
 
       - name: Run the negative corpus
         if: ${{ inputs.negative }}
-        working-directory: scan
         run: go run ./cmd/xenolith-factory negative | tee "$RUNNER_TEMP/negative.txt"
 
       - name: Open a pull request with the results

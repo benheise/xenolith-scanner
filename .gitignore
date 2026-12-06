@@ -1,0 +1,15 @@
+# build output
+/xenolith-scan
+/xenolith-scan.exe
+/dist/
+
+# scan and eval output
+/xenolith-out/
+/smoke*
+/eval-out/
+
+# factory download cache
+/.factory-cache/
+
+# a Xenolith checkout used by `make snapshots` in CI
+/xenolith/

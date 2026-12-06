@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/benheise/Xenolith/scan/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
 )
 
 func unpackTo(path, dest string) error {

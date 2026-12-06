@@ -7,10 +7,10 @@ SHA-256 with the line for it in `checksums.txt`:
 ```
 cosign verify-blob checksums.txt \
   --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity-regexp '^https://github.com/benheise/Xenolith/\.github/workflows/release-scan\.yml@' \
+  --certificate-identity-regexp '^https://github.com/benheise/xenolith-scanner/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --ignore-missing -c checksums.txt
 ```
 
-Each archive also has a GitHub build-provenance attestation (`gh attestation verify <file> -R benheise/Xenolith`)
+Each archive also has a GitHub build-provenance attestation (`gh attestation verify <file> -R benheise/xenolith-scanner`)
 and SLSA provenance (`*.intoto.jsonl`), and an SBOM of the binary (`*.cdx.json`).

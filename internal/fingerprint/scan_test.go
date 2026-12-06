@@ -148,12 +148,12 @@ func TestJavaRuntimes(t *testing.T) {
 
 func TestEmbeddedPackMatchesCatalog(t *testing.T) {
 	// The embedded copy must be the catalog's file (make sync).
-	catalog, err := os.ReadFile(filepath.Join("..", "..", "..", "catalog", "fingerprints.yaml"))
+	catalog, err := os.ReadFile(filepath.Join("..", "..", "catalog", "fingerprints.yaml"))
 	if err != nil {
-		t.Skip("catalog not available:", err)
+		t.Fatal("catalog/fingerprints.yaml not readable:", err)
 	}
 	if string(catalog) != string(PackYAML) {
-		t.Fatal("scan/internal/fingerprint/pack.yaml differs from catalog/fingerprints.yaml; run `make -C scan sync`")
+		t.Fatal("internal/fingerprint/pack.yaml differs from catalog/fingerprints.yaml; run `make sync`")
 	}
 }
 

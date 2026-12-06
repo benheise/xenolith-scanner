@@ -1,29 +1,34 @@
 """Write the product-registry snapshot xenolith-scan embeds for product identity.
 
-    python tools/export_registry.py            # after `python -m xenolith build`
+    python tools/export_registry.py [--xenolith ../xenolith]   # after `python -m xenolith build` there
 
-Reads docs/data/products.json (every product Xenolith knows, with CPE vendor:product
-pairs where the registry has them) and writes a compact JSON array to
-scan/internal/registry/products.min.json: [key, supplier, product, [cpes], kev]. Only
+Reads docs/data/products.json from a checkout of benheise/Xenolith (every product the
+census knows, with CPE vendor:product pairs where the registry has them) and writes a
+compact JSON array to internal/registry/products.min.json in this repository: [key, supplier, product, [cpes], kev]. Only
 products with some signal are kept (an inventory, a statement, a KEV entry or a CPE), so
 the file stays small enough to ship inside the scanner.
 """
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "docs" / "data" / "products.json"
-DST = ROOT / "scan" / "internal" / "registry" / "products.min.json"
+DST = ROOT / "internal" / "registry" / "products.min.json"
 
 
 def main() -> int:
-    if not SRC.exists():
-        print(f"error: {SRC} missing; run `python -m xenolith build` first")
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--xenolith", help="path to a benheise/Xenolith checkout (default $XENOLITH_DIR or ../xenolith)")
+    args = ap.parse_args()
+    src = Path(args.xenolith or os.environ.get("XENOLITH_DIR") or ROOT.parent / "xenolith").resolve() / "docs" / "data" / "products.json"
+    if not src.exists():
+        print(f"error: {src} missing; run `python -m xenolith build` in the Xenolith checkout first")
         return 2
-    items = json.loads(SRC.read_text(encoding="utf-8"))
+    items = json.loads(src.read_text(encoding="utf-8"))
     rows = []
     for p in items:
         if not (p.get("n") or p.get("inv") or p.get("kev") or p.get("cpe") or p.get("w")):

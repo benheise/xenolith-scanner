@@ -1,21 +1,19 @@
 name: Release xenolith-scan
 
-# Releases are tagged scan/vX.Y.Z. Open-source GoReleaser only accepts a plain semantic
-# version as the tag (tag prefixes are a GoReleaser Pro feature), so the job gives the
-# commit a local vX.Y.Z tag that is never pushed, has GoReleaser build, sign and
-# checksum without publishing, and then publishes the GitHub release itself under the
-# real scan/vX.Y.Z tag.
+# Releases are tagged vX.Y.Z. GoReleaser builds, signs and checksums without publishing;
+# the job then publishes the GitHub release itself, with release-header.md and the
+# commits since the previous tag as notes.
 #
 # Run it from the Actions tab with a tag to (re)release a tag whose own copy of this
 # workflow is older, or with no tag for a snapshot build that publishes nothing.
 
 on:
   push:
-    tags: ["scan/v*"]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to release (scan/vX.Y.Z); leave empty for a snapshot build that publishes nothing"
+        description: "Existing tag to release (vX.Y.Z); leave empty for a snapshot build that publishes nothing"
         type: string
         default: ""
 
@@ -40,11 +38,10 @@ jobs:
         run: |
           tag=""
           if [ "$EVENT" = push ]; then tag="$REF_NAME"; else tag="$INPUT_TAG"; fi
-          if [ -n "$tag" ] && ! printf '%s' "$tag" | grep -Eq '^scan/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
-            echo "::error::not a scanner release tag: $tag (want scan/vX.Y.Z)"; exit 1
+          if [ -n "$tag" ] && ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::not a release tag: $tag (want vX.Y.Z)"; exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#scan/}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
         with:
@@ -53,24 +50,16 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: scan/go.mod
-          cache-dependency-path: scan/go.sum
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      # GoReleaser's "make sync" hook runs the catalog exporters (PyYAML)
-      - run: pip install -r requirements.txt
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
 
       - uses: sigstore/cosign-installer@v3
 
       - uses: anchore/sbom-action/download-syft@v0
 
       - name: Tests
-        working-directory: scan
         run: |
-          cmp ../catalog/fingerprints.yaml internal/fingerprint/pack.yaml
+          cmp catalog/fingerprints.yaml internal/fingerprint/pack.yaml
           go test ./...
 
       - name: GoReleaser (snapshot)
@@ -78,7 +67,6 @@ jobs:
         uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
-          workdir: scan
           args: release --snapshot --clean --skip=publish,sign
 
       - name: Snapshot artifacts
@@ -87,55 +75,49 @@ jobs:
         with:
           name: xenolith-scan-snapshot
           path: |
-            scan/dist/*.tar.gz
-            scan/dist/*.zip
-            scan/dist/checksums.txt
-            scan/dist/*.cdx.json
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/*.cdx.json
 
       # The release configuration and notes header come from this workflow's own commit,
       # so a tag cut before a fix to them can still be released from the Actions tab.
-      - name: Local semantic-version tag for GoReleaser (not pushed), release config
+      - name: Release config from this workflow's commit
         if: steps.tag.outputs.tag != ''
-        env:
-          VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          git tag -f "$VERSION" HEAD
-          git show "$GITHUB_SHA:scan/.goreleaser.yaml" > "$RUNNER_TEMP/goreleaser.yaml"
-          git show "$GITHUB_SHA:scan/release-header.md" > "$RUNNER_TEMP/release-header.md"
+          git show "$GITHUB_SHA:.goreleaser.yaml" > "$RUNNER_TEMP/goreleaser.yaml"
+          git show "$GITHUB_SHA:release-header.md" > "$RUNNER_TEMP/release-header.md"
 
       - name: GoReleaser (build, sign, checksums, SBOMs)
         if: steps.tag.outputs.tag != ''
         uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
-          workdir: scan
           args: release --clean --skip=publish --config ${{ runner.temp }}/goreleaser.yaml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_CURRENT_TAG: ${{ steps.tag.outputs.version }}
+          GORELEASER_CURRENT_TAG: ${{ steps.tag.outputs.tag }}
 
       - name: Publish the GitHub release
         if: steps.tag.outputs.tag != ''
-        working-directory: scan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.tag }}
-          VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          prev=$(git describe --tags --abbrev=0 --match 'scan/v*' "$TAG^" 2>/dev/null || true)
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
           {
             cat "$RUNNER_TEMP/release-header.md"
             echo
             echo "## Changes"
             echo
             if [ -n "$prev" ]; then range="$prev..$TAG"; else range="$TAG"; fi
-            git log --format='- %s (%h)' "$range" | grep -E '^- (xenolith-scan|scan)' || echo "- See the commit history."
+            git log --no-merges --format='- %s (%h)' "$range" || echo "- See the commit history."
           } > dist/release-notes.md
           files=(dist/*.tar.gz dist/*.zip dist/checksums.txt dist/checksums.txt.sig dist/checksums.txt.pem dist/*.cdx.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" --clobber "${files[@]}"
           else
-            gh release create "$TAG" --verify-tag --title "xenolith-scan ${VERSION#v}" --notes-file dist/release-notes.md "${files[@]}"
+            gh release create "$TAG" --verify-tag --title "xenolith-scan ${TAG#v}" --notes-file dist/release-notes.md "${files[@]}"
           fi
 
       - name: Build provenance attestation (GitHub)
@@ -143,13 +125,13 @@ jobs:
         uses: actions/attest-build-provenance@v1
         with:
           subject-path: |
-            scan/dist/*.tar.gz
-            scan/dist/*.zip
+            dist/*.tar.gz
+            dist/*.zip
 
       - name: Collect hashes for SLSA
         id: hash
         if: steps.tag.outputs.tag != ''
-        working-directory: scan/dist
+        working-directory: dist
         run: echo "hashes=$(sha256sum *.tar.gz *.zip | base64 -w0)" >> "$GITHUB_OUTPUT"
 
   provenance:

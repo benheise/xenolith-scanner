@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
 )
 
 // NegativeFile is catalog/fingerprint_negative.json: the pack run over packages that
@@ -35,7 +35,7 @@ func cmdNegative(args []string) error {
 	fs := flag.NewFlagSet("negative", flag.ContinueOnError)
 	var c common
 	c.register(fs)
-	out := fs.String("out", "../catalog/fingerprint_negative.json", "where to write the results")
+	out := fs.String("out", "catalog/fingerprint_negative.json", "where to write the results")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

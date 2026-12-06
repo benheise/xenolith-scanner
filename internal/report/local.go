@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/benheise/Xenolith/scan/internal/detect"
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/detect"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
 )
 
 // Local-only sections of report.html. None of this goes into the submission.

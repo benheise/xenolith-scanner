@@ -38,7 +38,7 @@ inputs:
     required: false
     default: auto
   ref:
-    description: Git ref of benheise/Xenolith to build the scanner from (a tag like scan/v0.1.0, or main)
+    description: Git ref of benheise/xenolith-scanner to build the scanner from (a tag like v0.5.0, or main)
     required: false
     default: main
   attest-scan:
@@ -76,7 +76,7 @@ runs:
 
     - name: Install xenolith-scan
       shell: bash
-      run: go install github.com/benheise/Xenolith/scan/cmd/xenolith-scan@${{ inputs.ref }}
+      run: go install github.com/benheise/xenolith-scanner/cmd/xenolith-scan@${{ inputs.ref }}
 
     - name: Scan
       id: scan
@@ -114,7 +114,7 @@ runs:
         json.dump(pred, open(f"{out}/scan-predicate.json", "w"), indent=1)
         PY
         cosign attest-blob --yes \
-          --type https://github.com/benheise/Xenolith/scan/attestation/v1 \
+          --type https://github.com/benheise/xenolith-scanner/attestation/v1 \
           --predicate "$out/scan-predicate.json" \
           --bundle "$out/submission.sigstore.json" \
           "$out/submission.cdx.json"

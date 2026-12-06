@@ -15,8 +15,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
-	"github.com/benheise/Xenolith/scan/internal/registry"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/registry"
 )
 
 // corpusEntry is one artifact with a known inventory (the vendor's own notices or

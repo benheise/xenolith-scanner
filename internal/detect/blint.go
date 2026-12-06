@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benheise/Xenolith/scan/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
 )
 
 const blintTimeout = 30 * time.Minute

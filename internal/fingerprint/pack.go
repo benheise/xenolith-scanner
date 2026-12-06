@@ -1,7 +1,8 @@
 // Package fingerprint detects Xenolith's watchlist components in files: version
 // strings, static data markers, defined ELF symbols, the constants returned by
-// version functions, and package-metadata paths. It is the Go port of
-// xenolith/fingerprint.py and reads the same catalog/fingerprints.yaml.
+// version functions, and package-metadata paths. It reads catalog/fingerprints.yaml,
+// which this repository owns; Xenolith's Python reference scanner (xenolith/fingerprint.py
+// in benheise/Xenolith) reads a copy synced from here.
 package fingerprint
 
 import (

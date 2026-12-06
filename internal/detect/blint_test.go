@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/benheise/Xenolith/scan/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
 )
 
 // A stand-in for blint: writes a fixed CycloneDX document to the -o path.

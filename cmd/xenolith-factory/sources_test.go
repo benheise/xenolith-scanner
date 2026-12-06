@@ -30,11 +30,11 @@ func TestUpstreamVersion(t *testing.T) {
 
 // The factory configuration must parse and name only components the pack has.
 func TestFactoryConfig(t *testing.T) {
-	c, err := loadConfig("../../../catalog/factory.yaml")
+	c, err := loadConfig("../../catalog/factory.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	pack, err := loadPack("../../../catalog/fingerprints.yaml")
+	pack, err := loadPack("../../catalog/fingerprints.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,11 +52,11 @@ func TestFactoryConfig(t *testing.T) {
 // Every pack component marked checked by the factory has a passing record in
 // catalog/fingerprint_checks.json, so "checked: [factory]" stays true.
 func TestFactoryChecksRecorded(t *testing.T) {
-	pack, err := loadPack("../../../catalog/fingerprints.yaml")
+	pack, err := loadPack("../../catalog/fingerprints.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile("../../../catalog/fingerprint_checks.json")
+	b, err := os.ReadFile("../../catalog/fingerprint_checks.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestFactoryChecksRecorded(t *testing.T) {
 	if err := json.Unmarshal(b, &cf); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadConfig("../../../catalog/factory.yaml")
+	cfg, err := loadConfig("../../catalog/factory.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

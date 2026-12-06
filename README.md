@@ -1,5 +1,8 @@
 # xenolith-scan
 
+The scanner for [Xenolith](https://github.com/benheise/Xenolith), the open census of which
+commercial products embed which third-party components.
+
 What third-party components are inside a commercial product? Point this at the artifact
 customers receive (an installer, a firmware image, an appliance disk image, an archive, a
 container image) and get two things back:
@@ -21,7 +24,7 @@ xenolith-scan scan acme-app.apk --blint            # deep mode: blint as a fourt
 xenolith-scan review xenolith-out                  # keep or drop low-confidence findings (--source-url to add the download link)
 xenolith-scan submit xenolith-out --attest         # open the pull request (gh) or print the upload path
 xenolith-scan diff old-scan/ new-scan/             # what changed between two versions
-xenolith-scan eval scan/corpus/manifest.yaml       # recall and version accuracy on the evaluation corpus
+xenolith-scan eval corpus/manifest.yaml            # recall and version accuracy on the evaluation corpus
 xenolith-scan helpers                              # which optional unpackers (and blint) are installed
 ```
 
@@ -30,8 +33,21 @@ pass `--source-url https://…`). The link goes into the submission next to the 
 anyone can fetch the same bytes and check the result; it also becomes the first step of the
 record's discovery path on the site. `review --source-url` adds it to an existing scan.
 
-Design and rationale: [`design/xenolith-scan.md`](../design/xenolith-scan.md).
-Contributor workflow: [CONTRIBUTING.md §3](../CONTRIBUTING.md#3-submit-an-sbom).
+## Install
+
+Download a signed binary for your platform from
+[Releases](https://github.com/benheise/xenolith-scanner/releases) (the notes say how to verify
+it), or build from source with Go 1.26 or newer:
+
+```
+go install github.com/benheise/xenolith-scanner/cmd/xenolith-scan@latest
+```
+
+Releases up to 0.4.0 were published from the Xenolith repository as `scan/vX.Y.Z`.
+
+Design and rationale: [`docs/design.md`](docs/design.md).
+Fingerprints, the factory and code changes: [CONTRIBUTING.md](CONTRIBUTING.md).
+Submitting a scan to the census: [Xenolith's CONTRIBUTING.md §3](https://github.com/benheise/Xenolith/blob/main/CONTRIBUTING.md#3-submit-an-sbom).
 
 ## How it works
 
@@ -105,8 +121,9 @@ Contributor workflow: [CONTRIBUTING.md §3](../CONTRIBUTING.md#3-submit-an-sbom)
      never used.
 
    Every finding is then **linked to the census watchlist by name**, with the same
-   patterns the census uses when it reads a submission (`catalog/components.yaml`,
-   embedded as `internal/watchlist/watchlist.min.json`; `make sync` refreshes it). So a
+   patterns the census uses when it reads a submission (Xenolith's `catalog/components.yaml`,
+   embedded as `internal/watchlist/watchlist.min.json`; `make snapshots` refreshes it from a
+   Xenolith checkout, and the *Sync from Xenolith* workflow opens a weekly pull request). So a
    `jenkins-core` jar, a `shiro-core` jar or a dpkg `bind9` is marked as a watchlist
    component without a fingerprint of its own. Fingerprints stay for what has no usable
    name: statically linked libraries, runtimes inside a larger binary, and files that
@@ -173,7 +190,7 @@ nowhere in a scan.
 
 ## Evaluation
 
-`scan/corpus/manifest.yaml` lists 32 public artifacts (Debian packages, Python wheels
+`corpus/manifest.yaml` lists 32 public artifacts (Debian packages, Python wheels
 for Linux and macOS, npm and Maven packages, OpenWrt images for x86-64, MIPS and ARM
 routers, Splunk's Universal Forwarder, Visual Studio Code, Wireshark's Windows
 installers, Elasticsearch, a Temurin JRE) with ground truth the maker published. The
@@ -188,18 +205,19 @@ and 100 % precision on the 593 adjudicated findings. The six wrong versions are 
 maker's build script and the shipped DLL disagree (Wireshark's c-ares, nghttp3 and
 speexdsp), and the seven misses are components the artifact does not carry. Results and
 the defects the corpus found are in the
-[design doc](../design/xenolith-scan.md#closing-the-gaps-050-december-2026).
+[design doc](docs/design.md#closing-the-gaps-050-december-2026).
 
 ## Building
 
-Go 1.26 or newer. From this directory:
+Go 1.26 or newer. From the repository root:
 
 ```
-make build        # copies the fingerprint pack and registry snapshot in, builds ./xenolith-scan
+make build                           # copies the fingerprint pack in, builds ./xenolith-scan
 make test
+make snapshots XENOLITH=../xenolith  # refresh the watchlist and product-registry snapshots from a Xenolith checkout
 ```
 
-Releases are built by `.github/workflows/release-scan.yml` on tags `scan/vX.Y.Z`:
+Releases are built by `.github/workflows/release.yml` on tags `vX.Y.Z`:
 linux, macOS and Windows on amd64 and arm64 plus linux arm/riscv64/ppc64le/s390x, signed
 with Sigstore cosign (keyless), with checksums, SLSA build provenance and the tool's own SBOM.
 Vendors can run the same binary in CI with the composite action in [`action/`](action/),

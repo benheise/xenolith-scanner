@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/benheise/Xenolith/scan/internal/detect"
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/detect"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
 )
 
 func TestSubmissionShape(t *testing.T) {

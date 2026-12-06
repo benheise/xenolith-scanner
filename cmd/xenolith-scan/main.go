@@ -30,13 +30,13 @@ import (
 	"github.com/anchore/go-logger/adapter/discard"
 	"github.com/anchore/syft/syft"
 
-	"github.com/benheise/Xenolith/scan/internal/detect"
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
-	"github.com/benheise/Xenolith/scan/internal/identity"
-	"github.com/benheise/Xenolith/scan/internal/registry"
-	"github.com/benheise/Xenolith/scan/internal/report"
-	"github.com/benheise/Xenolith/scan/internal/submit"
-	"github.com/benheise/Xenolith/scan/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/detect"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/identity"
+	"github.com/benheise/xenolith-scanner/internal/registry"
+	"github.com/benheise/xenolith-scanner/internal/report"
+	"github.com/benheise/xenolith-scanner/internal/submit"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
 )
 
 // Version is set by the release build (-ldflags "-X main.Version=...").

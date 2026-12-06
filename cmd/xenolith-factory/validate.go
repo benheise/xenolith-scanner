@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/benheise/Xenolith/scan/internal/fingerprint"
-	"github.com/benheise/Xenolith/scan/internal/unpack"
+	"github.com/benheise/xenolith-scanner/internal/fingerprint"
+	"github.com/benheise/xenolith-scanner/internal/unpack"
 )
 
 // Check is the result of one component's rules on one real build.
@@ -48,7 +48,7 @@ func cmdValidate(args []string) error {
 	var c common
 	c.register(fs)
 	only := fs.String("only", "", "comma-separated component ids (default: every component in the config)")
-	out := fs.String("out", "../catalog/fingerprint_checks.json", "where to write the results")
+	out := fs.String("out", "catalog/fingerprint_checks.json", "where to write the results")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

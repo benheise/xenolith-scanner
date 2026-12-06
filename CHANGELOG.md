@@ -1,0 +1,50 @@
+# Changelog
+
+Releases are tagged `vX.Y.Z` in this repository. Releases 0.1.0 to 0.4.0 were published from
+[benheise/Xenolith](https://github.com/benheise/Xenolith/releases) as `scan/vX.Y.Z`; their full
+notes are in [Xenolith's change log](https://github.com/benheise/Xenolith/blob/main/CHANGELOG.md).
+
+## 0.5.0 (unreleased)
+
+**Own repository.** The scanner moved out of `scan/` in benheise/Xenolith, with its history.
+- The Go module is `github.com/benheise/xenolith-scanner` (`go install
+  github.com/benheise/xenolith-scanner/cmd/xenolith-scan@latest`), and the GitHub Action is
+  `benheise/xenolith-scanner/action`.
+- This repository now owns the fingerprint pack and the factory: `catalog/fingerprints.yaml`,
+  `catalog/factory.yaml` and the factory results. Xenolith's Python reference scanner reads a
+  copy synced from here.
+- The watchlist and product-registry snapshots still come from the census: `make snapshots
+  XENOLITH=../xenolith` exports them from a Xenolith checkout, and the weekly *Sync from
+  Xenolith* workflow opens a pull request when they change. Building and testing no longer need
+  a Xenolith checkout.
+- Releases use plain `vX.Y.Z` tags, so the release workflow no longer needs a local tag for
+  GoReleaser. Archives now include the licence.
+- The Action's scan attestation type is now
+  `https://github.com/benheise/xenolith-scanner/attestation/v1`.
+
+**Fixes from a test on 500 commercial apps** (348 Windows installers, 152 macOS builds; see
+`docs/design.md`, *A test on 500 commercial apps*)
+- DMGs compressed with bzip2 are opened as disk images: the UDIF trailer is read first.
+- macOS package payloads in "odc" cpio format are read by a built-in reader.
+- Other Windows installers (Squirrel, Chromium-style 7z payloads, WiX Burn) are opened when
+  7-Zip says a program of 1 MB or more holds an archive.
+- `xenolith-scan helpers` shows the 7-Zip and innoextract versions and warns about versions too
+  old for current formats (7-Zip before 24.01, innoextract before 1.10); scans log the same.
+
+**Factory and corpus misses closed, Node.js SEA, blint deep mode** (see `docs/design.md`,
+*Closing the gaps*)
+- Factory: 113 components on 875 builds, 803 found at the upstream version, none wrong, none
+  missed. New evidence types: data-pointer rules, pointer probes, buffer-writing and
+  info-struct version functions, vcpkg build paths.
+- 14 more components, 153 in all.
+- Corpus: 593 of 600 listed components found, 568 of 574 at the maker's version, 100 %
+  precision on adjudicated findings.
+- Node.js single executable applications are opened; `--blint` adds OWASP blint as a fourth
+  detection layer in the helper sandbox.
+- With bubblewrap installed, 0.2.0 to 0.4.0 could not run any helper; fixed.
+
+## 0.4.0 and earlier
+
+Published from benheise/Xenolith: fingerprint pack v2 and the factory (0.2.0), firmware and
+installer formats, more architectures, CycloneDX 1.7 and SPDX 3.0.1 (0.3.0), exposure hints and
+application bundles (0.4.0). See Xenolith's change log entries of 5 December 2026 and earlier.
