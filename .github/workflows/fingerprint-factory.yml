@@ -36,15 +36,15 @@ jobs:
     env:
       XENOLITH_FACTORY_CACHE: ${{ github.workspace }}/.factory-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
       - name: Restore the download cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .factory-cache
           key: factory-${{ hashFiles('catalog/factory.yaml') }}-${{ github.run_id }}

@@ -43,12 +43,12 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ steps.tag.outputs.tag || github.ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -64,14 +64,14 @@ jobs:
 
       - name: GoReleaser (snapshot)
         if: steps.tag.outputs.tag == ''
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
           args: release --snapshot --clean --skip=publish,sign
 
       - name: Snapshot artifacts
         if: steps.tag.outputs.tag == ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xenolith-scan-snapshot
           path: |
@@ -90,7 +90,7 @@ jobs:
 
       - name: GoReleaser (build, sign, checksums, SBOMs)
         if: steps.tag.outputs.tag != ''
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
           args: release --clean --skip=publish --config ${{ runner.temp }}/goreleaser.yaml
@@ -122,7 +122,7 @@ jobs:
 
       - name: Build provenance attestation (GitHub)
         if: steps.tag.outputs.tag != ''
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/*.tar.gz
