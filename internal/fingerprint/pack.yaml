@@ -1,9 +1,11 @@
-# Fingerprints for the watchlist components in components.yaml.
+# Fingerprints for the components xenolith-scan identifies: the census watchlist
+# (Xenolith's catalog/components.yaml) and detect-only libraries.
 #
-# Used by `python -m xenolith fingerprint <file or folder>` (see CONTRIBUTING.md
-# section 3) and meant to be shared with the planned xenolith-scan tool
-# (design/xenolith-scan.md). Each one was checked against a real build of the
-# component; tests/test_pipeline.py keeps synthetic samples of every rule.
+# Owned by benheise/xenolith-scanner (see CONTRIBUTING.md and docs/design.md) and
+# embedded in the binary by `make sync`. Xenolith keeps a copy for
+# `python -m xenolith fingerprint`, refreshed by its tools/sync_fingerprints.py.
+# Each rule was checked against a real build of the component, and every rule's
+# synthetic samples run in the Go tests here and in Xenolith's Python tests.
 #
 # Per component:
 #   name, group      what a finding is reported as (must match the component's
