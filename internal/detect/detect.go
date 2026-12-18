@@ -374,13 +374,11 @@ func declaredByLibrary(p pkg.Package) bool {
 	return true
 }
 
-// watchlistID links a fingerprint finding to its census watchlist component; detect-only
-// fingerprints (zlib, sqlite, Electron...) report the component without that link.
+// watchlistID links a fingerprint finding to the census watchlist component it names, by the
+// census's own snapshot; a component the census does not track (sqlite, Electron...) is
+// reported without that link.
 func watchlistID(g fingerprint.Group) string {
-	if g.Watchlist {
-		return g.Component
-	}
-	return ""
+	return watchlist.Link(g.Group, g.Name, g.Version)
 }
 
 func hasPrefixed(list []string, prefix string) bool {

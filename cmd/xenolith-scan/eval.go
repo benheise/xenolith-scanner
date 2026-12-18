@@ -17,6 +17,7 @@ import (
 
 	"github.com/benheise/xenolith-scanner/internal/fingerprint"
 	"github.com/benheise/xenolith-scanner/internal/registry"
+	"github.com/benheise/xenolith-scanner/internal/watchlist"
 )
 
 // corpusEntry is one artifact with a known inventory (the vendor's own notices or
@@ -93,7 +94,7 @@ func runEval(manifest, out string, blint bool) error {
 	}
 	watchNames := map[string]bool{}
 	for _, fp := range pack.Components {
-		if fp.Watchlist {
+		if watchlist.Link(fp.Group, fp.Name, "") != "" {
 			watchNames[norm(fp.Name)] = true
 			watchNames[norm(fp.ID)] = true
 		}
@@ -215,7 +216,7 @@ func evalOne(e corpusEntry, out string, pack *fingerprint.Pack, watch map[string
 	for _, c := range inv.Components {
 		r.Inventory++
 		key := norm(c.Name)
-		isWatch := watch[key]
+		isWatch := watch[key] || watchlist.Match("", c.Name, c.Version) != ""
 		if isWatch {
 			r.WatchInventory++
 		}

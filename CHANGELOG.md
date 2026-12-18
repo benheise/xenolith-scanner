@@ -4,6 +4,21 @@ Releases are tagged `vX.Y.Z` in this repository. Releases 0.1.0 to 0.4.0 were pu
 [benheise/Xenolith](https://github.com/benheise/Xenolith/releases) as `scan/vX.Y.Z`; their full
 notes are in [Xenolith's change log](https://github.com/benheise/Xenolith/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+**The census decides what is tracked** (Ben's decision, 18 December 2026). The fingerprint pack
+used to mark components `watchlist: false`, and both repositories' tests failed when the census
+added a component the pack marked that way, so a census change had to wait for a scanner change
+(Node.js, CVE-2026-143945, waited a day). Now:
+- The pack has no `watchlist:` key; the loader refuses one. 113 entries lost it.
+- A fingerprint finding is linked to a census component by the embedded snapshot of Xenolith's
+  `catalog/components.yaml` (`watchlist.Link`): with a version, exactly as the census matches a
+  submitted component; without one, by name alone, since a fingerprint's evidence is the
+  component's own code and the census's version rules only separate same-named packages.
+- The tests check only that a name the census links is linked to the fingerprint's own id. A
+  census change that breaks that fails the *Sync from Xenolith* run, which now runs daily, and
+  the pack changes to follow.
+
 ## 0.5.0 (6 December 2026)
 
 **Own repository.** The scanner moved out of `scan/` in benheise/Xenolith, with its history.

@@ -90,6 +90,21 @@ func Normalize(name string) string {
 // is "group:name" when the finding has a group, the bare name otherwise: the form an
 // SBOM component takes when the census ingests it.
 func Match(group, name, version string) string {
+	return match(group, name, version, true)
+}
+
+// Link returns the census component a fingerprint finding belongs to, or "". The census
+// decides which components are on the watchlist; the fingerprint pack only says how to
+// recognise them. A finding with a version is matched the way the census matches a submitted
+// component, version rules included. One without a version (presence from symbols or
+// markers) is matched by name alone: the version rules tell a component from another
+// project with the same package name (zlib the C library from Ruby's zlib gem), and a
+// fingerprint's evidence is the component's own code, so that question does not arise.
+func Link(group, name, version string) string {
+	return match(group, name, version, strings.TrimSpace(version) != "")
+}
+
+func match(group, name, version string, useVersion bool) string {
 	comps, e := Load()
 	if e != nil {
 		return ""
@@ -103,10 +118,10 @@ func Match(group, name, version string) string {
 			if !p.name.MatchString(full) {
 				continue
 			}
-			if p.version != nil && !p.version.MatchString(version) {
+			if useVersion && p.version != nil && !p.version.MatchString(version) {
 				continue
 			}
-			if p.notVersion != nil && p.notVersion.MatchString(version) {
+			if useVersion && p.notVersion != nil && p.notVersion.MatchString(version) {
 				continue
 			}
 			return c.ID

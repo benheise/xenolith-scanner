@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/benheise/xenolith-scanner/internal/watchlist"
 )
 
 // Finding is one detection of a component in one file.
@@ -27,7 +29,7 @@ type Finding struct {
 	Evidence   string  `json:"evidence,omitempty"`
 	Note       string  `json:"note,omitempty"`
 	PURL       string  `json:"purl,omitempty"`
-	Watchlist  bool    `json:"watchlist"` // false for detect-only fingerprints
+	Watchlist  bool    `json:"watchlist"` // the census watchlist has this component (package watchlist)
 }
 
 // Scanner applies a pack to files.
@@ -711,7 +713,7 @@ func (s *Scanner) add(fp *Fingerprint, name, version, technique string, confiden
 	s.Findings = append(s.Findings, Finding{
 		Component: fp.ID, Name: name, Group: fp.Group, Version: version, Technique: technique,
 		Confidence: confidence, Location: location, Evidence: evidence, Note: note, PURL: fp.PURLFor(name, version),
-		Watchlist: fp.Watchlist,
+		Watchlist: watchlist.Link(fp.Group, name, version) != "",
 	})
 }
 

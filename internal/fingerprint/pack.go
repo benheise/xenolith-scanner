@@ -28,19 +28,21 @@ type Pack struct {
 	Components []*Fingerprint
 }
 
-// Fingerprint is the detection recipe for one watchlist component.
+// Fingerprint is the detection recipe for one component. Whether the component is on the
+// census watchlist is not the pack's to say: findings are linked by the embedded snapshot of
+// Xenolith's catalog/components.yaml (package watchlist), so a component the census adds is
+// linked as soon as that snapshot is refreshed.
 type Fingerprint struct {
-	ID        string
-	Name      string
-	Group     string
-	PURL      string
-	Watchlist bool // false for detect-only entries (reported, but not census watchlist components)
-	Strings   []StringRule
-	Symbols   []string
-	Probes    []Probe
-	Markers   []Marker
-	Paths     []PathRule
-	Pointers  []PointerRule
+	ID       string
+	Name     string
+	Group    string
+	PURL     string
+	Strings  []StringRule
+	Symbols  []string
+	Probes   []Probe
+	Markers  []Marker
+	Paths    []PathRule
+	Pointers []PointerRule
 	// SBAT lists the component names this entry reads from the .sbat section of UEFI
 	// executables (shim, GRUB, systemd-boot): a CSV the producer writes for Secure
 	// Boot revocation, with the upstream version in its fifth field.
@@ -159,7 +161,7 @@ type rawEntry struct {
 	Markers  []rawMarker  `yaml:"markers"`
 	Paths    []rawPath    `yaml:"paths"`
 	Pointers []rawPointer `yaml:"pointers"`
-	// Watchlist is a pointer so that a missing key means true.
+	// Watchlist is read only to reject it: the census decides (see Fingerprint).
 	Watchlist *bool      `yaml:"watchlist"`
 	SBAT      []string   `yaml:"sbat"`
 	Source    string     `yaml:"source"`
@@ -219,8 +221,11 @@ func Load(data []byte) (*Pack, error) {
 	sort.Strings(ids)
 	for _, id := range ids {
 		e := raw.Components[id]
+		if e.Watchlist != nil {
+			return nil, fmt.Errorf("fingerprints: %s: the watchlist key is no longer used; Xenolith's catalog/components.yaml decides which components are on the watchlist", id)
+		}
 		fp := &Fingerprint{ID: id, Name: e.Name, Group: e.Group, PURL: e.PURL, Symbols: e.Symbols, Probes: e.Probes,
-			Watchlist: e.Watchlist == nil || *e.Watchlist, Source: e.Source, Checked: e.Checked, Tests: e.Tests, SBAT: e.SBAT}
+			Source: e.Source, Checked: e.Checked, Tests: e.Tests, SBAT: e.SBAT}
 		if fp.Name == "" {
 			fp.Name = id
 		}

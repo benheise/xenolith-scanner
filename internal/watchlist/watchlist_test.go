@@ -24,3 +24,24 @@ func TestMatch(t *testing.T) {
 		}
 	}
 }
+
+// Link: a versioned fingerprint finding is matched as the census matches a submitted
+// component; an unversioned one by name alone (zlib's version rule only separates the C
+// library from same-named packages, which a fingerprint's evidence already rules out).
+func TestLink(t *testing.T) {
+	if got := Link("", "zlib", "1.2.13"); got != "zlib" {
+		t.Errorf("zlib 1.2.13: %q", got)
+	}
+	if got := Link("", "zlib", "3.0.0"); got != "" {
+		t.Errorf("zlib 3.0.0 is Ruby's gem, not the C library: %q", got)
+	}
+	if got := Link("", "zlib", ""); got != "zlib" {
+		t.Errorf("unversioned zlib from a fingerprint: %q", got)
+	}
+	if got := Match("", "zlib", ""); got != "" {
+		t.Errorf("Match keeps the census's version rule for named components: %q", got)
+	}
+	if got := Link("", "sqlite", "3.45.1"); got != "" {
+		t.Errorf("sqlite is not on the watchlist: %q", got)
+	}
+}

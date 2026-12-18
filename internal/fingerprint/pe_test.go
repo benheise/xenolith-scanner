@@ -141,7 +141,7 @@ func TestDetectOnlyRules(t *testing.T) {
 		got := ""
 		for _, f := range s.Findings {
 			got = f.Component + " " + f.Version
-			// zlib and expat moved to the watchlist in November 2026; the rest stay detect-only
+			// the census tracks zlib and expat (since November 2026), not the others
 			onWatchlist := f.Component == "zlib" || f.Component == "expat"
 			if f.Watchlist != onWatchlist {
 				t.Errorf("%s: watchlist = %v, want %v", name, f.Watchlist, onWatchlist)
