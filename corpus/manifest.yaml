@@ -176,7 +176,7 @@ artifacts:
     product: Visual Studio Code (Linux .deb)
     version: "1.95.3"
     inventory: corpus/truth/vscode-1.95.3.json
-    note: "Microsoft's closed build. Electron, Chromium and Node.js come from detect-only fingerprints; bin/code-tunnel also carries OpenSSL 3.1.4, which Microsoft's notices do not name."
+    note: "Microsoft's closed build. Electron, Chromium and Node.js come from fingerprints for the runtimes inside the app; bin/code-tunnel also carries OpenSSL 3.1.4, which Microsoft's notices do not name."
   - artifact: https://2.na.dl.wireshark.org/win64/all-versions/Wireshark-4.4.19-x64.exe
     found_at: https://2.na.dl.wireshark.org/win64/all-versions/
     sha256: 17e01432f0b23f5caa3d35f9e8bc4fefe6ae2ec8d05deb1d81676d76b2f7d2cc

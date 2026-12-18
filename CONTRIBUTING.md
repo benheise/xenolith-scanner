@@ -52,10 +52,20 @@ with a Xenolith checkout beside this one:
 make snapshots XENOLITH=../xenolith
 ```
 
-The *Sync from Xenolith* workflow does the same every day and opens a pull request when they
-changed. When the tests fail on a new snapshot, the census has changed something the pack must
-follow (usually a name now linked to a different id): fix the pack in that pull request. CI
-warns when the watchlist snapshot is behind.
+The *Sync from Xenolith* workflow does the same every day at 09:17 UTC and, when the tests pass,
+commits the new snapshots to `main` (this publishes nothing: releases are built from tags). The
+commit message lists the fingerprint names whose census link changed (`xenolith-scan links`
+before and after). When the tests fail, the census has changed something the pack must follow,
+usually a name now linked to another fingerprint's id: the workflow commits nothing, opens or
+updates the issue "Sync from Xenolith: tests fail on the new census snapshot" with the failing
+tests, and fails. Fix the pack in a pull request and run the workflow again; a passing run
+closes the issue. The tests never list which components the census tracks: they read it from
+the snapshot. CI warns when the watchlist snapshot is behind.
+
+The census re-matches every submitted component by name and version on ingest and does not
+read the `xenolith:component` property. A fingerprint finding without a version is linked here
+by name alone; the census places it the same way unless the component has a version rule
+(zlib, samba), in which case it stays an unlinked component there.
 
 ## Code changes
 

@@ -15,9 +15,24 @@ added a component the pack marked that way, so a census change had to wait for a
   `catalog/components.yaml` (`watchlist.Link`): with a version, exactly as the census matches a
   submitted component; without one, by name alone, since a fingerprint's evidence is the
   component's own code and the census's version rules only separate same-named packages.
-- The tests check only that a name the census links is linked to the fingerprint's own id. A
-  census change that breaks that fails the *Sync from Xenolith* run, which now runs daily, and
-  the pack changes to follow.
+- The tests never list which components the census tracks; they read it from the snapshot. The
+  one rule left is that a name the census links must be linked to the fingerprint's own id. A
+  census change that breaks it fails the sync, and the pack changes to follow.
+- **Sync from Xenolith now delivers.** It never had: both scheduled runs passed the tests and
+  then failed because this repository does not let GitHub Actions open pull requests, so the
+  embedded watchlist snapshot stayed at 5 December (104 components; the census has 123). The job
+  now runs daily at 09:17 UTC, commits the snapshots to `main` when the tests pass (releases are
+  built only from tags, so this publishes nothing), and otherwise opens or updates one issue with
+  the failing tests. Its commit message lists the fingerprint names whose census link changed.
+  The branches `sync/xenolith-11d8aa0` and `sync/xenolith-6d5acf4` from the failed runs are left
+  for Ben to delete.
+- `xenolith-scan links` lists each fingerprint name and the census component it links to.
+- `tools/export_watchlist.py` writes a negated version rule with alternation as `^(?:A|B)`; it
+  wrote `^A|B`, which anchored only the first branch. No current census rule had alternation.
+- Names are normalised with Unicode spaces too (U+00A0 and the rest), as the census's Python does.
+- `xenolith-scan eval`: an inventory entry counts towards watchlist recall when the census
+  matches its name and version, as well as by the fingerprint names; numbers from earlier
+  evaluations are not directly comparable.
 
 ## 0.5.0 (6 December 2026)
 

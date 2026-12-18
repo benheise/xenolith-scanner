@@ -88,10 +88,11 @@ Submitting a scan to the census: [Xenolith's CONTRIBUTING.md §3](https://github
      data markers, defined ELF symbols, PE exports and Mach-O symbols, and what version
      functions return (a constant or a literal) on x86, x86-64, AArch64, ARM and Thumb-2,
      MIPS (o32, n64 and MIPS16e), PowerPC (32- and 64-bit) and RISC-V, for the watchlist
-     components and for common libraries the census does not track (SQLite, libpng,
-     BusyBox, dropbear, mbedTLS, wolfSSL, json-c, systemd, U-Boot, Electron, front-end
-     JavaScript libraries and others). The pack says how to recognise a component, not
-     whether it is tracked: that is the census's call (below). Binaries stripped of their section headers (OpenWrt's
+     components and for common libraries beyond them (SQLite, libpng, BusyBox, dropbear,
+     mbedTLS, wolfSSL, json-c, systemd, U-Boot, Electron, front-end JavaScript libraries and
+     others). The pack says how to recognise a component, not whether it is tracked: that is
+     the census's call (below), and `xenolith-scan links` lists which fingerprint names the
+     embedded snapshot links today. Binaries stripped of their section headers (OpenWrt's
      `sstrip`) are read through their dynamic segment. Where a version has no fixed
      neighbour, the pack follows data pointers: the string an exported pointer
      variable points to (libxml2's `xmlParserVersion`), the pointer next to a pointer
@@ -123,8 +124,8 @@ Submitting a scan to the census: [Xenolith's CONTRIBUTING.md §3](https://github
    Every finding is then **linked to the census watchlist by name**, with the same
    patterns the census uses when it reads a submission (Xenolith's `catalog/components.yaml`,
    embedded as `internal/watchlist/watchlist.min.json`; `make snapshots` refreshes it from a
-   Xenolith checkout, and the *Sync from Xenolith* workflow opens a pull request each day
-   the census has changed). Fingerprint findings are linked the same way, so when the census
+   Xenolith checkout, and the *Sync from Xenolith* workflow commits it each day the census
+   has changed and the tests pass). Fingerprint findings are linked the same way, so when the census
    adds a component the scanner already recognises, its findings are linked from the next
    snapshot with no change to the pack. So a
    `jenkins-core` jar, a `shiro-core` jar or a dpkg `bind9` is marked as a watchlist

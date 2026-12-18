@@ -55,23 +55,21 @@ func TestFingerprintNamesMatchWatchlist(t *testing.T) {
 	}
 }
 
-// A fingerprint finding is linked when, and only when, the census snapshot tracks the
-// component; the pack has no say.
+// A fingerprint finding is linked when, and only when, the census snapshot tracks what it
+// names, and then to the fingerprint's own id. Which components those are is not written here.
 func TestFindingsAreLinkedByTheCensus(t *testing.T) {
 	pack, err := fingerprint.LoadEmbedded()
 	if err != nil {
 		t.Fatal(err)
 	}
 	elfHead := append([]byte("\x7fELF"), make([]byte, 60)...)
-	cases := []struct {
-		file, data string
-		component  string
-	}{
-		{"libexpat.so", "expat_2.9.0\x00", "expat"},
-		{"libcurl.so.4", "libcurl/7.88.1\x00", "curl"},
-		{"libjpeg.so", "libjpeg-turbo version 3.0.0 (build 20230915)\x00", ""},
+	samples := []struct{ file, data string }{
+		{"libexpat.so", "expat_2.9.0\x00"},
+		{"libcurl.so.4", "libcurl/7.88.1\x00"},
+		{"libjpeg.so", "libjpeg-turbo version 3.0.0 (build 20230915)\x00"},
+		{"code", "Chrome/128.0.6613.186 Electron/32.2.1\x00https://nodejs.org/download/release/v20.18.0/node-v20.18.0-headers.tar.gz\x00"},
 	}
-	for _, c := range cases {
+	for _, c := range samples {
 		s := fingerprint.New(pack)
 		s.Binary(append(append([]byte{}, elfHead...), c.data...), c.file)
 		if len(s.Findings) == 0 {
@@ -79,14 +77,11 @@ func TestFindingsAreLinkedByTheCensus(t *testing.T) {
 		}
 		for _, f := range s.Findings {
 			want := watchlist.Link(f.Group, f.Name, f.Version)
-			if c.component == "" && f.Watchlist {
-				t.Errorf("%s: %s is not tracked by the census but was linked", c.file, f.Component)
-			}
 			if f.Watchlist != (want != "") {
 				t.Errorf("%s: %s %s watchlist = %v, census link %q", c.file, f.Component, f.Version, f.Watchlist, want)
 			}
-			if c.component != "" && f.Component == c.component && want != c.component {
-				t.Errorf("%s: %s should be linked to %q, got %q", c.file, f.Component, c.component, want)
+			if want != "" && want != f.Component {
+				t.Errorf("%s: %s is linked to %q", c.file, f.Component, want)
 			}
 		}
 	}

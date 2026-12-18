@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"sort"
 	"testing"
+
+	"github.com/benheise/xenolith-scanner/internal/watchlist"
 )
 
 // makePE builds a minimal PE32+ DLL whose single section holds the functions' code
@@ -116,7 +118,9 @@ func TestPEExportProbes(t *testing.T) {
 	check("stub.exe", append([]byte("MZ"), make([]byte, 200)...), "")
 }
 
-func TestDetectOnlyRules(t *testing.T) {
+// Common libraries the evaluation corpus asked for. Whether a finding is linked is the census's
+// call, so the expectation is read from the snapshot, never listed here.
+func TestCommonLibraryRules(t *testing.T) {
 	pack, _ := LoadEmbedded()
 	elfHead := append([]byte{0x7f, 'E', 'L', 'F'}, make([]byte, 60)...)
 	cases := map[string]struct {
@@ -141,8 +145,7 @@ func TestDetectOnlyRules(t *testing.T) {
 		got := ""
 		for _, f := range s.Findings {
 			got = f.Component + " " + f.Version
-			// the census tracks zlib and expat (since November 2026), not the others
-			onWatchlist := f.Component == "zlib" || f.Component == "expat"
+			onWatchlist := watchlist.Link(f.Group, f.Name, f.Version) != ""
 			if f.Watchlist != onWatchlist {
 				t.Errorf("%s: watchlist = %v, want %v", name, f.Watchlist, onWatchlist)
 			}
@@ -168,11 +171,11 @@ func TestDetectOnlyRules(t *testing.T) {
 	if len(s.Findings) != 1 || s.Findings[0].Version != "8.5.0" || s.Findings[0].Confidence != 0.8 {
 		t.Errorf("curl version info: %+v", s.Findings)
 	}
-	// watchlist entries stay linked
+	// a finding is linked exactly when the census tracks what it names
 	s = New(pack)
 	s.Binary(append(elfHead, "libcurl/7.88.1\x00"...), "libcurl.so.4")
-	if len(s.Findings) != 1 || !s.Findings[0].Watchlist {
-		t.Errorf("curl should be a watchlist finding: %+v", s.Findings)
+	if len(s.Findings) != 1 || s.Findings[0].Watchlist != (watchlist.Link("", s.Findings[0].Name, s.Findings[0].Version) != "") {
+		t.Errorf("curl: %+v", s.Findings)
 	}
 }
 

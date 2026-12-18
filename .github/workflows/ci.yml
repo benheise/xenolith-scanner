@@ -89,7 +89,7 @@ jobs:
           python -m xenolith community --check
 
       - name: The embedded watchlist snapshot matches Xenolith's watchlist
-        run: python3 tools/export_watchlist.py --xenolith xenolith --check || echo "::warning::internal/watchlist/watchlist.min.json is behind Xenolith's catalog/components.yaml; the Sync from Xenolith workflow opens a pull request to update it"
+        run: python3 tools/export_watchlist.py --xenolith xenolith --check || echo "::warning::internal/watchlist/watchlist.min.json is behind Xenolith's catalog/components.yaml; the daily Sync from Xenolith workflow commits the update when the tests pass"
 
       - name: Submissions validate against the official CycloneDX 1.6 and 1.7 and SPDX 3.0.1 schemas
         run: |

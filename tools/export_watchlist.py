@@ -40,7 +40,7 @@ def rows(src: Path) -> list:
             pattern, version = (e["pattern"], e.get("version", "")) if isinstance(e, dict) else (e, "")
             negated = ""
             if m := re.fullmatch(r"\^\(\?!(.+)\)", version):
-                version, negated = "", "^" + m.group(1)
+                version, negated = "", "^(?:" + m.group(1) + ")"
             if LOOK.search(pattern) or LOOK.search(version) or LOOK.search(negated):
                 raise ValueError(f"{c['id']}: pattern needs a construct Go's regexp lacks: {pattern!r} {version!r}")
             pats.append([pattern, version, negated])

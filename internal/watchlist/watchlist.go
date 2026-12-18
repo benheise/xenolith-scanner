@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 //go:embed watchlist.min.json
@@ -32,7 +33,8 @@ var (
 	err  error
 )
 
-var space = regexp.MustCompile(`\s+`)
+// Python's \s, which the census uses, also matches Unicode spaces (U+00A0 and the rest of Z).
+var space = regexp.MustCompile(`[\s\p{Z}]+`)
 
 // Load parses the embedded snapshot once.
 func Load() ([]Component, error) {
@@ -83,7 +85,7 @@ func parse(data []byte) ([]Component, error) {
 
 // Normalize lowercases, trims and collapses whitespace, as the census does.
 func Normalize(name string) string {
-	return space.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), " ")
+	return space.ReplaceAllString(strings.ToLower(strings.TrimFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.In(r, unicode.Z) })), " ")
 }
 
 // Match returns the id of the watchlist component a finding belongs to, or "". The name
@@ -109,6 +111,10 @@ func match(group, name, version string, useVersion bool) string {
 	if e != nil {
 		return ""
 	}
+	return matchIn(comps, group, name, version, useVersion)
+}
+
+func matchIn(comps []Component, group, name, version string, useVersion bool) string {
 	full := Normalize(name)
 	if group != "" {
 		full = Normalize(group + ":" + name)

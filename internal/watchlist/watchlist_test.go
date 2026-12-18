@@ -26,22 +26,33 @@ func TestMatch(t *testing.T) {
 }
 
 // Link: a versioned fingerprint finding is matched as the census matches a submitted
-// component; an unversioned one by name alone (zlib's version rule only separates the C
-// library from same-named packages, which a fingerprint's evidence already rules out).
+// component; an unversioned one by name alone. Tested on a snapshot written here, so that
+// what the census tracks can change without touching this test.
 func TestLink(t *testing.T) {
-	if got := Link("", "zlib", "1.2.13"); got != "zlib" {
-		t.Errorf("zlib 1.2.13: %q", got)
+	comps, err := parse([]byte(`[["zlib", "zlib", [["zlib", "^1\\.", ""]]],
+		["curl", "curl", [["curl", "", "^(?:v?0\\.|9\\.)"]]],
+		["nodejs", "Node.js", [["node(?:\\.?js)?", "", ""], ["node[-_ ]js", "", ""]]]]`))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := Link("", "zlib", "3.0.0"); got != "" {
-		t.Errorf("zlib 3.0.0 is Ruby's gem, not the C library: %q", got)
+	cases := []struct {
+		name, version, want string
+	}{
+		{"zlib", "1.2.13", "zlib"},
+		{"zlib", "3.0.0", ""},     // Ruby's zlib gem: the version rule applies when there is a version
+		{"zlib", "", "zlib"},      // a fingerprint finding without a version: by name alone
+		{"curl", "8.5.0", "curl"}, // a negated rule with alternation binds both branches
+		{"curl", "0.4.44", ""},
+		{"curl", "9.1.0", ""},
+		{"node\u00a0js", "26.1.0", "nodejs"}, // a no-break space, as Python's \s treats it
+		{"sqlite", "3.45.1", ""},
 	}
-	if got := Link("", "zlib", ""); got != "zlib" {
-		t.Errorf("unversioned zlib from a fingerprint: %q", got)
+	for _, c := range cases {
+		if got := matchIn(comps, "", c.name, c.version, c.version != ""); got != c.want {
+			t.Errorf("Link(%q, %q) = %q, want %q", c.name, c.version, got, c.want)
+		}
 	}
-	if got := Match("", "zlib", ""); got != "" {
-		t.Errorf("Match keeps the census's version rule for named components: %q", got)
-	}
-	if got := Link("", "sqlite", "3.45.1"); got != "" {
-		t.Errorf("sqlite is not on the watchlist: %q", got)
+	if got := matchIn(comps, "", "zlib", "", true); got != "" {
+		t.Errorf("Match keeps the census's version rule for an unversioned name: %q", got)
 	}
 }

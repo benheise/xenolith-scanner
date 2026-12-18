@@ -63,6 +63,8 @@ func main() {
 		err = cmdEval(os.Args[2:])
 	case "helpers":
 		err = cmdHelpers()
+	case "links":
+		err = cmdLinks()
 	case "version", "--version", "-v":
 		fmt.Printf("%s %s (syft %s, fingerprint pack v%d)\n", tool, Version, syftVersion(), packVersion())
 	case "help", "-h", "--help":
@@ -99,6 +101,7 @@ func usage() {
   xenolith-scan diff <a> <b>         compare two submissions or scan directories (--json)
   xenolith-scan eval <manifest>      scan a corpus manifest and measure recall against known inventories (--blint: deep mode too)
   xenolith-scan helpers              show which optional unpackers are installed
+  xenolith-scan links                list each fingerprint name and the census component it links to
   xenolith-scan version
 
 An artifact is a file (installer, firmware image, archive, disk image), a directory,

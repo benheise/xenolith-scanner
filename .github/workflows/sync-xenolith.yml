@@ -1,21 +1,28 @@
 # Sync from Xenolith: refreshes the two snapshots the scanner embeds from the census
-# (benheise/Xenolith) and opens a pull request when they changed:
+# (benheise/Xenolith):
 #   internal/watchlist/watchlist.min.json  from catalog/components.yaml (watchlist names)
 #   internal/registry/products.min.json    from docs/data/products.json (product registry)
 # The scanner never goes online during a scan; this is the only place the census is read.
-# The census leads: it decides which components are tracked, and fingerprint findings are
-# linked by this snapshot. If the tests fail on a new snapshot, the pack has to follow the
-# census (see CONTRIBUTING.md); the run fails and opens no pull request.
+#
+# The census leads (Ben's decision, 18 December 2026): it decides which components are
+# tracked, and fingerprint findings are linked by this snapshot. So the job commits the new
+# snapshot to the branch it runs on whenever the tests pass. It publishes nothing: releases
+# are built only from tags. When the tests fail, the census has changed something the pack
+# must follow (usually a name now linked to another fingerprint's id): the job commits nothing,
+# opens or updates one issue with the failing tests, and fails.
+#
+# A pull request is not used: this repository does not allow GitHub Actions to create them,
+# which is why the weekly job never delivered a snapshot before 18 December 2026.
 name: Sync from Xenolith
 
 on:
   schedule:
-    - cron: "17 7 * * *"   # every day, 07:17 UTC: after Xenolith's daily refresh (00:40 to 06:40 UTC)
+    - cron: "17 9 * * *"   # daily, 09:17 UTC: after Xenolith's scheduled refresh (06:41 UTC, up to two hours)
   workflow_dispatch:
 
 permissions:
   contents: write
-  pull-requests: write
+  issues: write
 
 concurrency:
   group: sync-xenolith
@@ -38,43 +45,87 @@ jobs:
 
       - run: pip install -r tools/requirements.txt
 
-      - name: Export the snapshots
-        run: make snapshots XENOLITH=xenolith
-
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
-      - name: Tests still pass with the new snapshots
-        run: make test
+      - name: Fingerprint links with the current snapshot
+        run: go run ./cmd/xenolith-scan links > "$RUNNER_TEMP/links-before.tsv"
 
-      - name: Open a pull request
+      - name: Export the snapshots
+        run: make snapshots XENOLITH=xenolith
+
+      - name: Fingerprint links with the new snapshot
+        run: |
+          go run ./cmd/xenolith-scan links > "$RUNNER_TEMP/links-after.tsv"
+          diff "$RUNNER_TEMP/links-before.tsv" "$RUNNER_TEMP/links-after.tsv" \
+            | sed -n 's/^< \(.*\)/was:  \1/p; s/^> \(.*\)/now:  \1/p' > "$RUNNER_TEMP/links.diff" || true
+          cat "$RUNNER_TEMP/links.diff"
+
+      - name: Tests with the new snapshots
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Commit the snapshots, or report the failure
         env:
           GH_TOKEN: ${{ github.token }}
+          TESTS: ${{ steps.tests.outcome }}
         run: |
+          census=$(git -C xenolith rev-parse --short HEAD)
           git add internal/watchlist/watchlist.min.json internal/registry/products.min.json
           if git diff --cached --quiet; then
-            echo "Snapshots already match Xenolith."
+            echo "Snapshots already match Xenolith ${census}."
             exit 0
           fi
-          census=$(git -C xenolith rev-parse --short HEAD)
-          branch="sync/xenolith-${census}"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "A pull request for Xenolith ${census} already exists."
-            exit 0
+          title="Sync from Xenolith: tests fail on the new census snapshot"
+          if [ "$TESTS" != "success" ]; then
+            {
+              echo "The snapshots exported from benheise/Xenolith at \`${census}\` fail the tests, so they were not committed."
+              echo "The census leads: change the pack (or the code) here to follow it, then run this workflow again."
+              echo
+              echo "Fingerprint names whose census link changes:"
+              echo '```'
+              cat "$RUNNER_TEMP/links.diff"
+              echo '```'
+              echo "Failing tests (last 60 lines):"
+              echo '```'
+              grep -E -- '--- FAIL|FAIL|_test.go:[0-9]+' "$RUNNER_TEMP/test.log" | tail -60
+              echo '```'
+              echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            } > "$RUNNER_TEMP/issue.md"
+            open=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+              --jq ".[] | select(.pull_request == null and .title == \"${title}\") | .number" | head -1)
+            if [ -n "$open" ]; then
+              gh api "repos/${GITHUB_REPOSITORY}/issues/${open}/comments" -F body=@"$RUNNER_TEMP/issue.md" > /dev/null
+              echo "Updated issue #${open}."
+            else
+              gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="${title}" -F body=@"$RUNNER_TEMP/issue.md" --jq '"Opened issue #\(.number)."'
+            fi
+            exit 1
           fi
-          git switch -c "$branch"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Sync watchlist and product registry from Xenolith ${census}"
-          git push origin "$branch"
           {
-            echo "Snapshots exported from benheise/Xenolith at \`${census}\`."
+            echo "Sync watchlist and product registry from Xenolith ${census}"
             echo
-            echo '```'
-            git diff --stat HEAD~1
-            echo '```'
-          } > "$RUNNER_TEMP/body.md"
-          gh pr create --title "Sync from Xenolith ${census}" --body-file "$RUNNER_TEMP/body.md" \
-            --base "${{ github.ref_name }}" --head "$branch"
+            if [ -s "$RUNNER_TEMP/links.diff" ]; then
+              echo "Fingerprint names whose census link changed:"
+              cat "$RUNNER_TEMP/links.diff"
+            else
+              echo "No fingerprint name changed its census link."
+            fi
+          } > "$RUNNER_TEMP/message.txt"
+          git commit -q -F "$RUNNER_TEMP/message.txt"
+          git pull --rebase -q origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          # a sync that passes closes the failure issue, if one is open
+          open=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"${title}\") | .number" | head -1)
+          if [ -n "$open" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${open}/comments" -f body="Fixed: Xenolith ${census} synced in $(git rev-parse --short HEAD)." > /dev/null
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${open}" -f state=closed > /dev/null
+          fi
