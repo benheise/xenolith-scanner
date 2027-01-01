@@ -23,7 +23,7 @@ type Options struct {
 	MaxBytes    int64  // total bytes written (default 50x the input, at least 4 GiB)
 	MaxFiles    int    // total files written (default 500000)
 	MaxFileSize int64  // one extracted member (default 8 GiB)
-	Helpers     string // auto, none
+	Helpers     string // auto, container, none
 	Keep        bool   // keep the temporary tree
 	Root        string // where to extract (default: a new temp dir)
 	Log         func(string)

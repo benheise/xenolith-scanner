@@ -6,6 +6,19 @@ notes are in [Xenolith's change log](https://github.com/benheise/Xenolith/blob/m
 
 ## Unreleased
 
+**Helpers from a container image.** `xenolith-scan helpers build` builds an image with 7-Zip,
+innoextract and unblob for Docker or Podman, and scans use it for helpers that aren't on `PATH`
+(`--helpers container`: only the image). It is built on your machine and published nowhere; a scan
+never pulls or builds it. See the README for what it lacks.
+
+**Read-only collection from a running appliance.** `xenolith-scan collect user@host --authorized`
+copies programs, libraries and package lists over ssh into a tar to scan. `--script` prints what
+it runs.
+
+**Image references work.** `docker:`, `registry:` and the other prefixes were passed to Syft as
+part of the image's name, so every one of them failed. An image in a file or directory goes into
+the submission by file name, without its path.
+
 **The census decides what is tracked** (Ben's decision, 18 December 2026). The fingerprint pack
 used to mark components `watchlist: false`, and both repositories' tests failed when the census
 added a component the pack marked that way, so a census change had to wait for a scanner change
