@@ -26,6 +26,8 @@ xenolith-scan submit xenolith-out --attest         # open the pull request (gh) 
 xenolith-scan diff old-scan/ new-scan/             # what changed between two versions
 xenolith-scan eval corpus/manifest.yaml            # recall and version accuracy on the evaluation corpus
 xenolith-scan helpers                              # which optional unpackers (and blint) are installed
+xenolith-scan helpers build                        # build an image with the unpackers, for Docker or Podman
+xenolith-scan collect admin@fw --authorized        # copy a running appliance's programs over ssh, to scan
 ```
 
 When it runs in a terminal, `scan` asks where the file can be downloaded (skip with Enter, or
@@ -73,7 +75,8 @@ Submitting a scan to the census: [Xenolith's CONTRIBUTING.md §3](https://github
    archives compressed with Zstandard. innoextract 1.9, its latest release, reads Inno
    Setup only up to 6.0.5; 1.10 built from upstream source reads up to 6.3.3, and nothing
    yet reads 6.4.2 and later. `xenolith-scan helpers` shows each helper's version and
-   warns about older ones, and so does the scan log. Helpers run inside bubblewrap when it is installed and usable (read-only
+   warns about older ones, and so does the scan log. Helpers that aren't installed can
+   run from a container image (below). Helpers run inside bubblewrap when it is installed and usable (read-only
    host, private `/tmp`, no network; `XENOLITH_SANDBOX=off` turns it off; a host that
    refuses it new namespaces gets a note in the log). Nothing from the artifact is executed,
    mounted or emulated. Depth, byte and file limits bound the extraction; traversal
@@ -229,10 +232,66 @@ which can also sign the scan with a Sigstore attestation (`attest-scan: true`).
 CI validates every submission against the official CycloneDX 1.6 and 1.7 and SPDX 3.0.1
 schemas and holds a minimum sbomqs quality score.
 
+## Helpers from a container image
+
+Without 7-Zip, innoextract or unblob on the machine, Docker or Podman can supply them:
+
+```
+xenolith-scan helpers build        # once; uses the network
+xenolith-scan scan acme-setup.msi  # uses the image for the helpers that aren't on PATH
+```
+
+`helpers build` builds the image on your machine from a Containerfile inside the binary: a
+Wolfi base image pinned by digest, Wolfi's packages of the day, and unblob with its Python
+packages pinned by hash. Nobody publishes the image, and a scan never builds or pulls it. Each
+helper runs in a container of its own with no network, no capabilities and a read-only root;
+it sees the input read-only and one extraction directory, and the image has no shell.
+`--helpers container` uses only the image, `--helpers none` neither. Behind a proxy that opens
+TLS, add `--ca proxy.pem`; for a proxy on localhost, `--host-network`.
+
+The image can't do all that a full installation can: Wolfi has no sasquatch (SquashFS with
+vendor changes), lzop, unar, lziprecover, partclone or simg2img, so unblob skips what needs
+them, and its innoextract is 1.9. blint isn't in it. To run Docker you usually need rights that
+amount to root on the host; where that matters, install the helpers and bubblewrap instead.
+
+## Collecting from a running appliance
+
+When there is no firmware file or disk image to scan, and you can log in:
+
+```
+xenolith-scan collect admin@192.0.2.10 --authorized --sudo   # writes 192.0.2.10.tar
+xenolith-scan scan 192.0.2.10.tar --type device
+```
+
+**Only on an appliance that is yours, or with its owner's written permission.** Logging in to
+somebody else's system without it can be a crime (in the United States, under the Computer
+Fraud and Abuse Act), and a support contract may forbid shell access even to your own. That is
+what `--authorized` states; the command doesn't connect without it.
+
+It runs one shell script over your own `ssh`, with your `ssh` configuration and host key checks.
+The script only reads: it installs, writes and starts nothing, and its output is a tar of
+programs, shared libraries, Java, Python, .NET and Node.js packages, package databases, and
+license and notices files. It searches `/bin`, `/sbin`, `/lib*`, `/usr`, `/opt`, `/app` and
+`/firmware`, plus each `--path`, without crossing into other filesystems; it names those it
+leaves out, links to directories elsewhere, and the files it can't read. Files with a backslash
+or a line break in their name are left out. It doesn't take home directories, keys, certificates,
+logs, and files named like configuration, nor anything in a directory called `private`,
+`secrets`, `logs` or `backup`. That is by name and place: **a program or script with a
+password written into it is still copied**, and so is an executable file whose name says
+nothing of what it holds. Treat the tar as confidential. Only the component list ever goes into a submission.
+`find` and `tar` read every file it takes, which a small device will notice.
+
+The appliance needs `sh`, `find`, `head` and a `tar` that takes `-T`; BusyBox has them.
+Appliances that give you only a vendor's command line can't be read this way. Where `ssh` can't
+reach, `xenolith-scan collect --script` prints the script to run there by hand; the tar is whole only if the script's last
+line is `collect: done`. Without root, files that only root can read are missing. `--ssh-option Port=2222` and
+the like go to `ssh`.
+
 ## Privacy and safety
 
-- No network during a scan (the one exception: a `registry:` image reference is pulled
-  by Syft). `submit` talks to GitHub only when you run it; nothing else phones home.
+- No network during a scan (the one exception: an image reference such as `registry:` or
+  `docker:` may be pulled by Syft). `helpers build` downloads, and `collect` connects to the
+  appliance you name. `submit` talks to GitHub only when you run it; nothing else phones home.
 - The submission carries the artifact's SHA-256 and file name, never its path, and never
   host paths, user names or build directories from the machine that ran the scan.
 - Helpers run with a timeout, an empty environment and the extraction directory as

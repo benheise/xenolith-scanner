@@ -1,0 +1,27 @@
+# The unpacking helpers in one image, for hosts that have Docker or Podman and not the helpers.
+# `xenolith-scan helpers build` builds it on your machine; it is published nowhere.
+#
+# The base is pinned by digest and the Python packages by hash (requirements.txt, made from
+# requirements.in with `uv pip compile --universal --python-version 3.13 --generate-hashes`).
+# Wolfi keeps only current packages, so 7-Zip and the others are the newest of the day.
+FROM cgr.dev/chainguard/wolfi-base@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1 AS build
+# Empty unless `--ca FILE` is given, for networks whose proxy opens TLS. It stays in this stage.
+COPY extra-ca.crt /extra-ca.crt
+RUN cat /extra-ca.crt >> /etc/ssl/certs/ca-certificates.crt
+RUN apk add --no-cache python-3.13 py3.13-pip
+COPY requirements.txt /requirements.txt
+RUN python3.13 -m venv /opt/unblob \
+ && PIP_CERT=/etc/ssl/certs/ca-certificates.crt /opt/unblob/bin/pip install --no-cache-dir --no-compile --only-binary :all: --require-hashes -r /requirements.txt \
+ && rm -rf /opt/unblob/lib/python3.13/site-packages/pip /opt/unblob/lib/python3.13/site-packages/pip-*
+# A root of its own: what the helpers need, and no shell or package manager.
+RUN mkdir -p /out/etc/apk /out/opt /out/tmp \
+ && cp -r /etc/apk/keys /etc/apk/repositories /out/etc/apk/ \
+ && apk add --root /out --initdb --no-cache --no-scripts python-3.13 7zip innoextract e2fsprogs e2fsprogs-extra erofs-utils lz4 lzip zstd libmagic \
+ && rm -f /out/bin/bash /out/usr/bin/bash /out/bin/sh /out/usr/bin/sh \
+ && mv /opt/unblob /out/opt/unblob
+
+FROM scratch
+COPY --from=build /out /
+ENV PATH=/opt/unblob/bin:/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+USER 65532:65532
+LABEL org.opencontainers.image.title="xenolith-scan unpacking helpers"

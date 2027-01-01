@@ -36,6 +36,14 @@ func findHelpers(mode string) map[string]string {
 			}
 		}
 	}
+	if mode == "container" {
+		for name := range imageTools { // bubblewrap stays: blint isn't in the image
+			found[name] = ""
+		}
+	}
+	if mode != "none" {
+		findInImage(found)
+	}
 	if bw := found["bwrap"]; bw != "" && !sandboxWorks(bw) {
 		// installed, but this host does not allow it new namespaces (a container
 		// without privileges, a kernel that restricts unprivileged user namespaces)
@@ -267,6 +275,9 @@ func (r *Result) renameMSI(bin, dir, location string) {
 // network and new namespaces for everything else, ended with the scan. Without
 // bubblewrap it runs directly, as before, with an empty environment.
 func (r *Result) helperCommand(ctx context.Context, workdir string, ro []string, bin string, args ...string) *exec.Cmd {
+	if tool, ok := strings.CutPrefix(bin, inImage); ok {
+		return containerCommand(ctx, workdir, ro, tool, args...)
+	}
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "LC_ALL=C"}
 	if bw := r.Helpers["bwrap"]; bw != "" && os.Getenv("XENOLITH_SANDBOX") != "off" {
 		// Order matters: the private /tmp goes on first, then the inputs (read-only)
@@ -365,7 +376,11 @@ func CheckHelper(name, path string) HelperCheck {
 	if name == "innoextract" {
 		args = []string{"--version"}
 	}
-	out, _ := exec.CommandContext(ctx, path, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, path, args...)
+	if tool, ok := strings.CutPrefix(path, inImage); ok {
+		cmd = containerCommand(ctx, "", nil, tool, args...)
+	}
+	out, _ := cmd.CombinedOutput()
 	if name == "7z" {
 		return check7z(string(out))
 	}

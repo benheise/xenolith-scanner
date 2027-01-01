@@ -138,3 +138,52 @@ jobs:
           mods = [c for c in s['components'] if 'blint' in c['found_by']]
           assert 'blint' in engines and mods, (engines, s['not_inspected'][:3])
           print('blint ok:', len(mods), 'components, e.g.', mods[0]['name'], mods[0]['version'])"
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build the helper image
+        run: |
+          go build -o xenolith-scan ./cmd/xenolith-scan
+          ./xenolith-scan helpers build
+          ./xenolith-scan helpers
+          ./xenolith-scan helpers | grep -o 'localhost/xenolith-scan-helpers:[0-9a-f]*' | head -1 > tag
+          docker save "$(cat tag)" -o helpers.tar
+      - name: Run the helpers from it
+        shell: bash # with pipefail
+        run: |
+          # A skipped test fails the step. One test needs root, so it runs on its own, as root.
+          go test ./internal/unpack -run 'Container|HelperImage|HelperModes' -skip 'ForRoot$' -v | tee out.txt
+          ! grep SKIP out.txt || exit 1
+          go test -c -o unpack.test ./internal/unpack
+          cd internal/unpack
+          sudo ../../unpack.test -test.run 'ForRoot$' -test.v | tee root.txt
+          grep -q -e '--- PASS: TestContainerUserForRoot' root.txt
+      - name: SBOM and vulnerability scan of the helper image (fails on a high finding that has a fix)
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+            docker-archive:helpers.tar --only-fixed --fail-on high -o table -o cyclonedx-json=helpers.cdx.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: helper-image-sbom
+          path: helpers.cdx.json
+      - name: Collection changes nothing, and finds what the image holds
+        run: |
+          image=alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+          docker run -d --name appliance --network none "$image" tail -f /dev/null
+          ./xenolith-scan collect --script | docker exec -i appliance sh -s -- > appliance.tar
+          test -z "$(docker diff appliance)"
+          ./xenolith-scan scan appliance.tar --yes --out collected
+          docker save "$image" -o whole.tar
+          ./xenolith-scan scan whole.tar --yes --out whole
+          python3 -c "
+          import json
+          a, b = ({(c['name'], c.get('version')) for c in json.load(open(d + '/submission.cdx.json'))['components']} for d in ('collected', 'whole'))
+          assert a and a == b, (a ^ b)
+          print('same', len(a), 'components')"

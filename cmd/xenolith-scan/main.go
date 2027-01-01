@@ -21,10 +21,12 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/anchore/go-logger/adapter/discard"
@@ -52,6 +54,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "scan":
+		stopContainersOnSignal()
 		err = cmdScan(os.Args[2:])
 	case "review":
 		err = cmdReview(os.Args[2:])
@@ -60,9 +63,12 @@ func main() {
 	case "diff":
 		err = cmdDiff(os.Args[2:])
 	case "eval":
+		stopContainersOnSignal()
 		err = cmdEval(os.Args[2:])
+	case "collect":
+		err = cmdCollect(os.Args[2:])
 	case "helpers":
-		err = cmdHelpers()
+		err = cmdHelpers(os.Args[2:])
 	case "links":
 		err = cmdLinks()
 	case "version", "--version", "-v":
@@ -87,7 +93,8 @@ func usage() {
       --supplier --product --version  product identity (skips the prompts; for CI)
       --type application|firmware|operating-system|container|device|platform
       --out DIR                       output directory (default ./xenolith-out)
-      --helpers auto|none             optional external unpackers (7z, innoextract, unblob)
+      --helpers auto|container|none   optional external unpackers (7z, innoextract, unblob): those on PATH and,
+                                      for the missing ones, the image of "helpers build"; or only that image; or none
       --max-depth 10 --max-bytes 50G  unpacking limits
       --fingerprints FILE             newer fingerprint pack than the built-in one
       --keep                          keep the extraction directory
@@ -96,11 +103,14 @@ func usage() {
       --include-low                   put findings below 0.7 confidence in the submission too
       --blint                         deep mode: also run blint (on PATH) for Android apps, Go, Rust and .NET binaries
       --cyclonedx 1.6|1.7             CycloneDX version of the submission (default 1.6)
+  xenolith-scan collect <user@host>  copy programs, libraries and package lists off a running appliance over ssh, read-only,
+                                     into a tar to scan (--authorized, --out FILE, --sudo, --path DIR; --script prints what it runs)
   xenolith-scan review <dir>         keep or drop low-confidence findings (--keep 1,4 --drop 2, or interactive)
   xenolith-scan submit <dir>         --attest [--dry-run]; opens the pull request with gh or prints the upload path
   xenolith-scan diff <a> <b>         compare two submissions or scan directories (--json)
   xenolith-scan eval <manifest>      scan a corpus manifest and measure recall against known inventories (--blint: deep mode too)
   xenolith-scan helpers              show which optional unpackers are installed
+  xenolith-scan helpers build        build an image with them, for Docker or Podman (uses the network; --ca FILE for a proxy's certificate)
   xenolith-scan links                list each fingerprint name and the census component it links to
   xenolith-scan version
 
@@ -150,7 +160,7 @@ func cmdScan(args []string) error {
 	fs.StringVar(&f.version, "version", "", "product version")
 	fs.StringVar(&f.ptype, "type", "", "product type")
 	fs.StringVar(&f.out, "out", "", "output directory")
-	fs.StringVar(&f.helpers, "helpers", "auto", "auto or none")
+	fs.StringVar(&f.helpers, "helpers", "auto", "auto, container or none")
 	fs.StringVar(&f.fingerprints, "fingerprints", "", "fingerprint pack YAML")
 	fs.StringVar(&f.sourceURL, "source-url", "", "public link where the artifact can be downloaded")
 	fs.IntVar(&f.maxDepth, "max-depth", 10, "nested container depth")
@@ -174,8 +184,14 @@ func cmdScan(args []string) error {
 	if err != nil {
 		return err
 	}
-	if f.helpers != "auto" && f.helpers != "none" {
-		return fmt.Errorf("--helpers must be auto or none")
+	switch f.helpers {
+	case "auto", "none":
+	case "container":
+		if _, _, err := unpack.HelperImage(); err != nil {
+			return fmt.Errorf("--helpers container: %w", err)
+		}
+	default:
+		return fmt.Errorf("--helpers must be auto, container or none")
 	}
 	if f.sourceURL != "" {
 		if err := validSourceURL(f.sourceURL); err != nil {
@@ -253,13 +269,44 @@ func parseBytes(s string) (int64, error) {
 	return n * mult, nil
 }
 
-func isImageRef(s string) bool {
-	for _, p := range []string{"registry:", "docker:", "podman:", "containerd:", "oci-archive:", "oci-dir:", "docker-archive:", "singularity:"} {
-		if strings.HasPrefix(s, p) {
-			return true
+// endSignals are the signals that end a run, without those that the caller has it ignore (nohup).
+func endSignals() (out []os.Signal) {
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) {
+			out = append(out, s)
 		}
 	}
-	return false
+	if out == nil {
+		out = []os.Signal{syscall.SIGTERM} // Notify takes an empty list for every signal
+	}
+	return out
+}
+
+// stopContainersOnSignal ends the scan as the signal would have, and the helpers in containers with it.
+func stopContainersOnSignal() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, endSignals()...)
+	go func() {
+		<-c
+		unpack.StopContainers()
+		os.Exit(130)
+	}()
+}
+
+func isImageRef(s string) bool {
+	from, _ := detect.SplitImageRef(s)
+	return from != ""
+}
+
+// publicImageRef gives an image's name, and the reference as it goes into the submission:
+// an image in a file or directory is named without the path it has on this machine.
+func publicImageRef(ref string) (name, public string) {
+	from, name := detect.SplitImageRef(ref)
+	switch from {
+	case "oci-archive", "oci-dir", "docker-archive", "singularity":
+		name = filepath.Base(filepath.Clean(name))
+	}
+	return name, from + ":" + name
 }
 
 func scanOne(artifact, out string, f scanFlags, pack *fingerprint.Pack) error {
@@ -287,13 +334,14 @@ func scanOne(artifact, out string, f scanFlags, pack *fingerprint.Pack) error {
 	var rep *detect.Report
 	var guess identity.Guess
 	if isImageRef(artifact) {
+		imageName, public := publicImageRef(artifact)
 		logf("cataloging container image " + artifact + " (Syft; this is the one scan that may use the network)")
 		r, src, err := detect.RunImage(ctx, artifact, opts)
 		if err != nil {
 			return err
 		}
 		rep = r
-		scan.Artifact, scan.ArtifactKind = artifact, "image"
+		scan.Artifact, scan.ArtifactKind = public, "image"
 		if src.Metadata != nil {
 			if b, err := json.Marshal(src.Metadata); err == nil {
 				var m struct {
@@ -302,16 +350,16 @@ func scanOne(artifact, out string, f scanFlags, pack *fingerprint.Pack) error {
 				}
 				if json.Unmarshal(b, &m) == nil {
 					if m.ManifestDigest != "" {
-						scan.Artifact = artifact + "@" + m.ManifestDigest
+						scan.Artifact = public + "@" + m.ManifestDigest
 					}
-					guess = identity.FromTrees(nil, artifact, m.Labels)
+					guess = identity.FromTrees(nil, imageName, m.Labels)
 				}
 			}
 		}
 		if guess.Product == "" {
-			guess = identity.FromTrees(nil, strings.TrimPrefix(artifact, "registry:"), nil)
+			guess = identity.FromTrees(nil, imageName, nil)
 		}
-		scan.Containers = []string{artifact + " (container image, cataloged in place)"}
+		scan.Containers = []string{public + " (container image, cataloged in place)"}
 	} else {
 		info, err := os.Stat(artifact)
 		if err != nil {
@@ -855,9 +903,26 @@ func cmdDiff(args []string) error {
 
 // ---------------------------------------------------------------- helpers
 
-func cmdHelpers() error {
-	res := &unpack.Result{}
-	_ = res
+func cmdHelpers(args []string) error {
+	if len(args) > 0 {
+		if args[0] != "build" {
+			return fmt.Errorf("helpers: unknown argument %q (only \"build\")", args[0])
+		}
+		fs := flag.NewFlagSet("helpers build", flag.ContinueOnError)
+		ca := fs.String("ca", "", "PEM certificate of a proxy that opens TLS; used while building only")
+		hostNet := fs.Bool("host-network", false, "build in the host's network, for a proxy that listens on localhost")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() > 0 {
+			return fmt.Errorf("helpers build: unknown argument %q", fs.Arg(0))
+		}
+		tag, err := unpack.BuildHelperImage(*ca, *hostNet, os.Stdout, os.Stderr)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("\nbuilt %s; scans now use it for helpers that are not installed\n", tag)
+	}
 	found := unpack.FindHelpers()
 	names := make([]string, 0, len(found))
 	for n := range found {
@@ -885,6 +950,9 @@ func cmdHelpers() error {
 		}
 		c := unpack.CheckHelper(n, p)
 		where := p
+		if unpack.InImage(p) {
+			where = "in the image " + unpack.HelperImageTag()
+		}
 		if c.Version != "" {
 			where += ", version " + c.Version
 		}

@@ -40,3 +40,16 @@ func TestAskSourceURL(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicImageRef(t *testing.T) {
+	for ref, want := range map[string]string{
+		"docker:nginx:1.29":                "docker:nginx:1.29",
+		"registry:ghcr.io/a/b:1":           "registry:ghcr.io/a/b:1",
+		"docker-archive:/home/jo/acme.tar": "docker-archive:acme.tar",
+		"oci-dir:/home/jo/acme/":           "oci-dir:acme",
+	} {
+		if _, got := publicImageRef(ref); got != want {
+			t.Errorf("%s: %s, want %s", ref, got, want)
+		}
+	}
+}
