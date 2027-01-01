@@ -156,7 +156,14 @@ jobs:
           docker save "$(cat tag)" -o helpers.tar
       - name: Run the helpers from it
         shell: bash # with pipefail
-        run: go test ./internal/unpack -run 'Container|HelperImage|HelperModes' -v | tee out.txt && ! grep -q SKIP out.txt
+        run: |
+          # A skipped test fails the step. One test needs root, so it runs on its own, as root.
+          go test ./internal/unpack -run 'Container|HelperImage|HelperModes' -skip 'ForRoot$' -v | tee out.txt
+          ! grep SKIP out.txt || exit 1
+          go test -c -o unpack.test ./internal/unpack
+          cd internal/unpack
+          sudo ../../unpack.test -test.run 'ForRoot$' -test.v | tee root.txt
+          grep -q -e '--- PASS: TestContainerUserForRoot' root.txt
       - name: SBOM and vulnerability scan of the helper image (fails on a high finding that has a fix)
         run: |
           docker run --rm -v "$PWD:/w" -w /w anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
