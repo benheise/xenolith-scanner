@@ -9,7 +9,6 @@ import (
 	"os/signal"
 	"regexp"
 	"strings"
-	"syscall"
 
 	"github.com/benheise/xenolith-scanner/internal/collect"
 )
@@ -64,11 +63,14 @@ func cmdCollect(args []string) error {
 		return fmt.Errorf("%s is there already", *out)
 	}
 	part := *out + ".partial"
+	if _, err := os.Lstat(part); err == nil {
+		return fmt.Errorf("%s is left from a collection that was cut off, or another one is running; remove it first", part)
+	}
 	f, err := os.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), endSignals()...)
 	defer stop()
 	n, err := collect.Run(ctx, o, f)
 	if closeErr := f.Close(); err == nil {

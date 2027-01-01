@@ -269,10 +269,23 @@ func parseBytes(s string) (int64, error) {
 	return n * mult, nil
 }
 
+// endSignals are the signals that end a run, without those that the caller has it ignore (nohup).
+func endSignals() (out []os.Signal) {
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) {
+			out = append(out, s)
+		}
+	}
+	if out == nil {
+		out = []os.Signal{syscall.SIGTERM} // Notify takes an empty list for every signal
+	}
+	return out
+}
+
 // stopContainersOnSignal ends the scan as the signal would have, and the helpers in containers with it.
 func stopContainersOnSignal() {
 	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(c, endSignals()...)
 	go func() {
 		<-c
 		unpack.StopContainers()

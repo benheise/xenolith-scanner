@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -46,6 +47,33 @@ func TestCheckIsNotFooledByZeros(t *testing.T) {
 			t.Errorf("%d bytes short: %v", cut, err)
 		}
 		_ = f.Close()
+	}
+}
+
+func TestCheckRefusesAFileThatClaimsToBeHuge(t *testing.T) {
+	// GNU's old sparse format: 512 bytes that stand for 2^60.
+	var h [512]byte
+	copy(h[0:], "huge")
+	copy(h[100:], "0000644\x000000000\x000000000\x0000000001000\x0000000000000\x00")
+	h[156] = 'S'
+	copy(h[257:], "ustar  \x00")
+	copy(h[386:], "00000000000\x0000000001000\x00")
+	h[483], h[487] = 0x80, 0x10 // real size, base 256
+	sum := 8 * int(' ')
+	for i, c := range h {
+		if i < 148 || i >= 156 {
+			sum += int(c)
+		}
+	}
+	copy(h[148:], fmt.Sprintf("%06o\x00 ", sum))
+	f, err := os.Create(filepath.Join(t.TempDir(), "x.tar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	_, _ = f.Write(append(h[:], make([]byte, 512+1024)...))
+	if _, err := Check(f); err == nil || !strings.Contains(err.Error(), "sparse") {
+		t.Errorf("%v", err)
 	}
 }
 
@@ -142,9 +170,13 @@ func writes(t *testing.T, script string) (found []string) {
 				found = append(found, "opens "+r)
 			}
 		}
-		if p := regexp.MustCompile(`(?:^|[;|&({]|\bdo |\bthen )\s*(/\S+/\S+)`).FindStringSubmatch(line); p != nil {
+		if p := regexp.MustCompile(`(?:^|[;|&({]|\bdo |\bthen )\s*(/\S+/\S+)`).FindStringSubmatch(line); p != nil && !strings.Contains(p[1], "*") { // a pattern of a case
 			found = append(found, "runs "+p[1])
 		}
+	}
+	// A branch that the run below doesn't take, and the shell's own commands.
+	if w := regexp.MustCompile(`(?m)(?:^|[;|&({]|\b(?:do|then|else)\b)[ \t]*(?:rm|mv|cp|ln|dd|kill|trap|eval|sed|tee|chmod|chown|mkdir|touch|mktemp|reboot|sort|\.)\s`).FindString(script); w != "" {
+		found = append(found, "runs "+w)
 	}
 	if len(found) > 0 {
 		return found // and don't run it
@@ -181,7 +213,7 @@ func TestScriptOnlyReads(t *testing.T) {
 		t.Errorf("the script does more than read: %q", found)
 	}
 	for _, more := range []string{"rm -rf /opt", "/bin/rm -rf /opt", "echo x > /etc/motd", "echo x >>/etc/motd", "sort -o /etc/passwd /dev/null",
-		"sed -i s/a/b/ /etc/hosts", "find /opt -fls /tmp/x", "find /opt -name x -delete", "tar -xf - -C /etc", "tar -cf /etc/x /bin", "reboot", "true | tee /etc/motd"} {
+		"sed -i s/a/b/ /etc/hosts", "find /opt -fls /tmp/x", "find /opt -name x -delete", "tar -xf - -C /etc", "tar -cf /etc/x /bin", "reboot", "true | tee /etc/motd", "kill -9 1", "if [ x = y ]; then rm -rf /opt; fi"} {
 		if writes(t, "say() { :; }\n"+more+"\n") == nil {
 			t.Errorf("%q passes for reading", more)
 		}

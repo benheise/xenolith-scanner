@@ -273,7 +273,8 @@ The script only reads: it installs, writes and starts nothing, and its output is
 programs, shared libraries, Java, Python, .NET and Node.js packages, package databases, and
 license and notices files. It searches `/bin`, `/sbin`, `/lib*`, `/usr`, `/opt`, `/app` and
 `/firmware`, plus each `--path`, without crossing into other filesystems; it names those it
-leaves out, and the files it can't read. It doesn't take home directories, keys, certificates,
+leaves out, links to directories elsewhere, and the files it can't read. Files with a backslash
+or a line break in their name are left out. It doesn't take home directories, keys, certificates,
 logs, and files named like configuration, nor anything in a directory called `private`,
 `secrets`, `logs` or `backup`. That is by name and place: **a program or script with a
 password written into it is still copied**, and so is an executable file whose name says

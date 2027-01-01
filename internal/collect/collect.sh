@@ -11,7 +11,7 @@ say() { echo "collect: $*" >&2; }
 newline='
 '
 
-for tool in find tar; do
+for tool in find tar head; do
 	command -v "$tool" >/dev/null 2>&1 || { say "there is no $tool here"; exit 3; }
 done
 if ! echo /dev/null | tar -cf /dev/null -T /dev/stdin 2>/dev/null; then
@@ -34,7 +34,7 @@ wanted() {
 	find "$1" -xdev \( -type d ! -path "$1" \( -name proc -o -name sys -o -name .ssh -o -name .gnupg -o -name .git -o -name private \
 		-o -name secrets -o -name logs -o -name backup -o -name backups \) -prune \) -o \( -type f ! -path "*$newline*" ! -path '*\\*' \
 		! -iname '*.key' ! -iname '*.pem' ! -iname '*.p12' ! -iname '*.pfx' ! -iname '*.jks' ! -iname '*.keystore' ! -iname '*.crt' ! -iname '*.cer' \
-		! -iname '*.der' ! -iname '*.csr' ! -iname '*.ppk' ! -iname '*.kdb' ! -iname '*.kdbx' ! -iname '*.lic' ! -iname 'license*.dat' ! -iname 'id_*' \
+		! -iname '*.der' ! -iname '*.csr' ! -iname '*.ppk' ! -iname '*.kdb' ! -iname '*.kdbx' ! -iname '*.lic' ! -iname 'license*.dat' ! -iname 'id_rsa*' ! -iname 'id_dsa*' ! -iname 'id_ecdsa*' ! -iname 'id_ed25519*' \
 		! -iname '*.htpasswd' ! -iname '*.pgpass' ! -iname '*.netrc' ! -iname '.env*' ! -iname '*.env' \
 		\( -name '*.so' -o -name '*.so.*' -o -name '*.ko' -o -name '*.ko.*' -o -iname '*.jar' -o -iname '*.war' -o -iname '*.ear' \
 		-o -iname '*.dll' -o -iname '*.exe' -o -name '*.deps.json' -o -name '*.whl' -o -name METADATA -o -name PKG-INFO -o -name '*.gemspec' \
@@ -43,7 +43,10 @@ wanted() {
 		-o -name '*.cdx.json' -o -name '*.spdx.json' -o -name '*.spdx' \
 		-o \( -perm -100 ! -iname '*.conf' ! -iname '*.config' ! -iname '*.cfg' ! -iname '*.cnf' ! -iname '*.ini' ! -iname '*.yaml' ! -iname '*.yml' \
 		! -iname '*.json' ! -iname '*.xml' ! -iname '*.toml' ! -iname '*.properties' ! -iname '*.txt' ! -iname '*.csv' ! -iname '*.log' ! -iname '*.bak' \
-		! -iname '*.sql' ! -iname '*.db' ! -iname '*.sqlite*' ! -iname '*.dump' ! -iname '*passw*' ! -iname '*credential*' ! -iname '*secret*' \) \) -print \)
+		! -iname '*.sql' ! -iname '*.db' ! -iname '*.sqlite*' ! -iname '*.dump' ! -iname '*passw*.*' ! -iname '*credential*.*' ! -iname '*secret*.*' \) \) -print \)
+	ended=$?
+	[ "$ended" -lt 126 ] || echo "search cut off in $1" >&2
+	return "$ended"
 }
 if ! wanted /dev/null >/dev/null 2>&1; then
 	say "this find lacks an option that the search needs"
@@ -66,11 +69,20 @@ usual() {
 	done
 }
 
-# Says which filesystems below a directory the search leaves out.
+# Says what below a directory the search leaves out: filesystems of their own, and links to directories elsewhere.
 mounts() {
+	find "$1" -xdev -type l ! -path "*$newline*" ! -path '*\\*' 2>/dev/null | while IFS= read -r link; do
+		[ -d "$link" ] || continue
+		to=$(cd -P "$link" 2>/dev/null && pwd -P) || continue
+		case "$to/" in "${1%/}"/* | /proc/* | /sys/* | /dev/* | /run/* | /etc/* | /tmp/* | /) continue ;; esac
+		for other in $places; do
+			case "$to/" in "$other"/*) continue 2 ;; esac
+		done
+		say "not searched: $link leads to $to (--path $to takes it)"
+	done
 	[ -r /proc/mounts ] || return 0
 	while read -r _ at _; do
-		case "$at" in "$1"/*) say "not searched: $at is a filesystem of its own (--path $at takes it)" ;; esac
+		case "$at" in /proc/* | /sys/* | /dev/* | /proc | /sys | /dev) ;; "${1%/}"/*) say "not searched: $at is a filesystem of its own (--path $at takes it)" ;; esac
 	done </proc/mounts
 }
 
@@ -95,9 +107,14 @@ exec 3>&1
 } 2>&1 | {
 	lines=0
 	code=9
+	broken=0
 	while IFS= read -r line; do
 		case "$line" in
 		"tar ended with "*) code=${line##* } ;;
+		"search cut off in "* | *"not recoverable"* | *"rote only"* | *"rite error"* | *"o space left"*)
+			say "$line"
+			broken=1
+			;;
 		"collect: "*) echo "$line" >&2 ;;
 		*"emoving leading"*) ;;
 		*)
@@ -109,6 +126,7 @@ exec 3>&1
 	[ "$lines" -le 10 ] || say "and $((lines - 10)) more lines like these"
 	[ "$lines" = 0 ] || say "what these lines name is missing from the tar"
 	# 1 and 2: a file couldn't be read, or changed or went away meanwhile. It is named above.
+	[ "$broken" = 0 ] || { say "this tar is not whole"; exit 4; }
 	[ "$code" -le 2 ] || { say "tar ended with $code"; exit 4; }
 	say "done"
 }

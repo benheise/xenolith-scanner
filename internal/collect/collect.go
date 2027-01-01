@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -68,6 +69,7 @@ func Run(ctx context.Context, o Options, out *os.File) (int, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdin, cmd.Stderr = strings.NewReader(Script), plain{o.Stderr}
+	cmd.WaitDelay = 5 * time.Second // a connection that ssh keeps for later holds its stderr open
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return 0, err
@@ -85,6 +87,9 @@ func Run(ctx context.Context, o Options, out *os.File) (int, error) {
 		cancel()
 	}
 	runErr := cmd.Wait()
+	if errors.Is(runErr, exec.ErrWaitDelay) { // ssh itself ended well
+		runErr = nil
+	}
 	switch {
 	case tooLarge:
 		return 0, ErrTooLarge
@@ -102,11 +107,15 @@ func Check(f *os.File) (int, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
-	files, end := 0, int64(0)
+	files, end, names := 0, int64(0), map[string]bool{}
 	for r := tar.NewReader(f); ; {
 		h, err := r.Next()
 		if errors.Is(err, io.EOF) {
 			break
+		}
+		if err == nil && (h.Typeflag == tar.TypeGNUSparse || sparse(h.PAXRecords)) {
+			// The script's tar writes none, and one can claim to be larger than anything.
+			return files, fmt.Errorf("what the appliance sent has a sparse file, %q", h.Name)
 		}
 		if err == nil {
 			_, err = io.Copy(io.Discard, r)
@@ -118,9 +127,10 @@ func Check(f *os.File) (int, error) {
 			return files, err
 		}
 		if h.Typeflag == tar.TypeReg {
-			files++
+			names[h.Name] = true // a file can be in two of the places that were searched
 		}
 	}
+	files = len(names)
 	if files == 0 {
 		return 0, errors.New("the appliance sent no files")
 	}
@@ -132,11 +142,23 @@ func Check(f *os.File) (int, error) {
 	return files, nil
 }
 
+func sparse(records map[string]string) bool {
+	for k := range records {
+		if strings.HasPrefix(k, "GNU.sparse.") {
+			return true
+		}
+	}
+	return false
+}
+
 // plain passes on what the appliance says without the control characters that would steer the terminal.
 type plain struct{ w io.Writer }
 
 func (p plain) Write(b []byte) (int, error) {
 	clean := bytes.Map(func(r rune) rune {
+		if r == '\r' {
+			return -1
+		}
 		if r != '\n' && r != '\t' && unicode.IsControl(r) {
 			return '?'
 		}

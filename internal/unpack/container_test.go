@@ -96,7 +96,11 @@ func TestStopContainers(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := containerCommand(ctx, "", nil, "unblob")
 	name := cmd.Args[slices.Index(cmd.Args, "--name")+1]
+	t.Cleanup(func() { stopping.Store(false) })
 	StopContainers()
+	if containerCommand(ctx, "", nil, "unblob").Start() == nil {
+		t.Error("a helper started while the scan was stopping")
+	}
 	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "kill "+name) {
 		t.Errorf("not stopped: %s", b)
 	}

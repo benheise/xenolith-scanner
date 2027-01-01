@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -134,6 +135,10 @@ func containerCommand(ctx context.Context, workdir string, ro []string, tool str
 	}
 	cmd := exec.CommandContext(ctx, bin, full...)
 	running.Store(name, bin)
+	if stopping.Load() {
+		cmd.Err = errors.New("the scan is being stopped")
+		running.Delete(name)
+	}
 	context.AfterFunc(ctx, func() { running.Delete(name) }) // every caller cancels its context when the helper has ended
 	// Ending the client leaves the container running.
 	cmd.Cancel = func() error {
@@ -163,7 +168,11 @@ func containerUser(bin, workdir string, ro []string) []string {
 		if workdir != "" && os.Chown(workdir, uid, gid) != nil {
 			uid, gid = 0, 0
 		}
-		return []string{"--user", fmt.Sprintf("%d:%d", uid, gid)}
+		user := []string{"--user", fmt.Sprintf("%d:%d", uid, gid)}
+		if dockerUsers(bin) == "userns" {
+			user = append(user, "--userns", "host")
+		}
+		return user
 	}
 	user := []string{"--user", fmt.Sprintf("%d:%d", uid, gid)} // the output belongs to whoever scans
 	switch how := dockerUsers(bin); {
@@ -205,14 +214,29 @@ var (
 var running sync.Map
 
 // StopContainers ends the helpers that run in containers, which would outlive the scanner.
+// No helper starts after it. One that Docker is still creating can't be killed yet, so it asks
+// again until Docker knows none of them, for ten seconds at most.
 func StopContainers() {
-	running.Range(func(name, bin any) bool {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = exec.CommandContext(ctx, bin.(string), "kill", name.(string)).Run()
-		return true
-	})
+	stopping.Store(true)
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		left := false
+		running.Range(func(name, bin any) bool {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if exec.CommandContext(ctx, bin.(string), "kill", name.(string)).Run() == nil {
+				running.Delete(name)
+			} else {
+				left = true
+			}
+			return true
+		})
+		if !left {
+			return
+		}
+	}
 }
+
+var stopping atomic.Bool
 
 // mount is a --mount value. It is read as CSV, so a path with a comma, a quote or a line break is quoted.
 func mount(src, dst string) string {
