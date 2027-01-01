@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"unicode"
 )
 
 // Script is what runs on the appliance.
@@ -66,7 +67,7 @@ func Run(ctx context.Context, o Options, out *os.File) (int, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Stdin, cmd.Stderr = strings.NewReader(Script), o.Stderr
+	cmd.Stdin, cmd.Stderr = strings.NewReader(Script), plain{o.Stderr}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return 0, err
@@ -101,14 +102,20 @@ func Check(f *os.File) (int, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
-	files := 0
+	files, end := 0, int64(0)
 	for r := tar.NewReader(f); ; {
 		h, err := r.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
+		if err == nil {
+			_, err = io.Copy(io.Discard, r)
+		}
 		if err != nil {
 			return files, fmt.Errorf("what the appliance sent is not a whole tar: %w", err)
+		}
+		if end, err = f.Seek(0, io.SeekCurrent); err != nil {
+			return files, err
 		}
 		if h.Typeflag == tar.TypeReg {
 			files++
@@ -117,11 +124,26 @@ func Check(f *os.File) (int, error) {
 	if files == 0 {
 		return 0, errors.New("the appliance sent no files")
 	}
-	end := make([]byte, 1024)
-	if st, err := f.Stat(); err != nil || st.Size() < 1024 {
-		return files, errors.New("what the appliance sent is not a whole tar")
-	} else if _, err := f.ReadAt(end, st.Size()-1024); err != nil || !bytes.Equal(end, make([]byte, 1024)) {
+	// Two empty blocks end a tar. Go's reader takes a file that just stops for a whole one.
+	mark := make([]byte, 1024)
+	if _, err := f.ReadAt(mark, (end+511)/512*512); err != nil || !bytes.Equal(mark, make([]byte, 1024)) {
 		return files, errors.New("the tar has no end: the connection broke off")
 	}
 	return files, nil
+}
+
+// plain passes on what the appliance says without the control characters that would steer the terminal.
+type plain struct{ w io.Writer }
+
+func (p plain) Write(b []byte) (int, error) {
+	clean := bytes.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return '?'
+		}
+		return r
+	}, b)
+	if _, err := p.w.Write(clean); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }

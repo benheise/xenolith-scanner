@@ -21,10 +21,12 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/anchore/go-logger/adapter/discard"
@@ -52,6 +54,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "scan":
+		stopContainersOnSignal()
 		err = cmdScan(os.Args[2:])
 	case "review":
 		err = cmdReview(os.Args[2:])
@@ -60,6 +63,7 @@ func main() {
 	case "diff":
 		err = cmdDiff(os.Args[2:])
 	case "eval":
+		stopContainersOnSignal()
 		err = cmdEval(os.Args[2:])
 	case "collect":
 		err = cmdCollect(os.Args[2:])
@@ -263,6 +267,17 @@ func parseBytes(s string) (int64, error) {
 		return 0, fmt.Errorf("bad size %q", s)
 	}
 	return n * mult, nil
+}
+
+// stopContainersOnSignal ends the scan as the signal would have, and the helpers in containers with it.
+func stopContainersOnSignal() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		<-c
+		unpack.StopContainers()
+		os.Exit(130)
+	}()
 }
 
 func isImageRef(s string) bool {
@@ -885,6 +900,9 @@ func cmdHelpers(args []string) error {
 		hostNet := fs.Bool("host-network", false, "build in the host's network, for a proxy that listens on localhost")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
+		}
+		if fs.NArg() > 0 {
+			return fmt.Errorf("helpers build: unknown argument %q", fs.Arg(0))
 		}
 		tag, err := unpack.BuildHelperImage(*ca, *hostNet, os.Stdout, os.Stderr)
 		if err != nil {

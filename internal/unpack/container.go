@@ -110,14 +110,7 @@ func containerCommand(ctx context.Context, workdir string, ro []string, tool str
 	name := "xenolith-scan-" + hex.EncodeToString(id)
 	full := []string{"run", "--rm", "--name", name, "--pull", "never", "--network", "none", "--read-only", "--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges", "--security-opt", "label=disable", "--pids-limit", "512", "--tmpfs", "/tmp:rw,nosuid,nodev,size=2g", "--env", "HOME=/tmp"}
-	if uid := os.Getuid(); uid > 0 {
-		full = append(full, "--user", fmt.Sprintf("%d:%d", uid, os.Getgid())) // the output belongs to whoever scans
-		if isPodman(bin) {
-			full = append(full, "--userns", "keep-id")
-		}
-	} else if uid == 0 {
-		full = append(full, "--user", "0:0")
-	}
+	full = append(full, containerUser(bin, workdir, ro)...)
 	// The longest path first: the input can lie inside workdir.
 	type place struct{ host, inside string }
 	var places []place
@@ -140,6 +133,8 @@ func containerCommand(ctx context.Context, workdir string, ro []string, tool str
 		full = append(full, a)
 	}
 	cmd := exec.CommandContext(ctx, bin, full...)
+	running.Store(name, bin)
+	context.AfterFunc(ctx, func() { running.Delete(name) }) // every caller cancels its context when the helper has ended
 	// Ending the client leaves the container running.
 	cmd.Cancel = func() error {
 		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -150,10 +145,79 @@ func containerCommand(ctx context.Context, workdir string, ro []string, tool str
 	return cmd
 }
 
-// mount is a --mount value. It is read as CSV, so a path with a comma or a quote is quoted.
+// containerUser says whom the helper runs as: somebody who can read the input and write to
+// workdir, without root where that is possible. The container has no capabilities, so root
+// in it can't read what another user keeps private.
+func containerUser(bin, workdir string, ro []string) []string {
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid < 0 { // Windows: Docker Desktop's mounts are open to every user
+		return nil
+	}
+	if uid == 0 {
+		uid, gid = 65532, 65532
+		for _, p := range ro {
+			if st, err := os.Stat(p); err == nil && st.Mode().Perm()&0o004 == 0 {
+				uid, gid = owner(st) // root's own private file leaves root
+			}
+		}
+		if workdir != "" && os.Chown(workdir, uid, gid) != nil {
+			uid, gid = 0, 0
+		}
+		return []string{"--user", fmt.Sprintf("%d:%d", uid, gid)}
+	}
+	user := []string{"--user", fmt.Sprintf("%d:%d", uid, gid)} // the output belongs to whoever scans
+	switch how := dockerUsers(bin); {
+	case isPodman(bin):
+		return append(user, "--userns", "keep-id")
+	case how == "rootless":
+		return []string{"--user", "0:0"} // in a rootless Docker that is the person who runs it
+	case how == "userns":
+		return append(user, "--userns", "host")
+	}
+	return user
+}
+
+// dockerUsers says whether Docker gives containers other user ids than the host's.
+var dockerUsers = func(bin string) string {
+	if isPodman(bin) {
+		return ""
+	}
+	dockerUsersOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, _ := exec.CommandContext(ctx, bin, "info", "--format", "{{.SecurityOptions}}").Output()
+		for _, how := range []string{"rootless", "userns"} {
+			if strings.Contains(string(out), "name="+how) {
+				dockerUsersFound = how
+				return
+			}
+		}
+	})
+	return dockerUsersFound
+}
+
+var (
+	dockerUsersOnce  sync.Once
+	dockerUsersFound string
+)
+
+// running holds the containers that have been started and not been seen to end: name to program.
+var running sync.Map
+
+// StopContainers ends the helpers that run in containers, which would outlive the scanner.
+func StopContainers() {
+	running.Range(func(name, bin any) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, bin.(string), "kill", name.(string)).Run()
+		return true
+	})
+}
+
+// mount is a --mount value. It is read as CSV, so a path with a comma, a quote or a line break is quoted.
 func mount(src, dst string) string {
 	field := func(s string) string {
-		if strings.ContainsAny(s, ",\"") {
+		if strings.ContainsAny(s, ",\"\r\n") {
 			return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 		}
 		return s

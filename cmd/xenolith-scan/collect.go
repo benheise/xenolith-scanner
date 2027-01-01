@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/benheise/xenolith-scanner/internal/collect"
-	"github.com/benheise/xenolith-scanner/internal/registry"
 )
 
 // repeated is a flag that can be given more than once.
@@ -18,6 +19,8 @@ type repeated []string
 
 func (r *repeated) String() string     { return strings.Join(*r, " ") }
 func (r *repeated) Set(s string) error { *r = append(*r, s); return nil }
+
+var notInNames = regexp.MustCompile(`[^A-Za-z0-9.-]+`)
 
 func cmdCollect(args []string) error {
 	fs := flag.NewFlagSet("collect", flag.ContinueOnError)
@@ -53,21 +56,29 @@ func cmdCollect(args []string) error {
 	}
 	if *out == "" {
 		host := o.Target[strings.LastIndex(o.Target, "@")+1:]
-		*out = registry.Slug(host) + ".tar"
+		*out = notInNames.ReplaceAllString(host, "-") + ".tar"
 	}
 	// Never over an older one, and for nobody else to read: these are the appliance's programs.
-	f, err := os.OpenFile(*out, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	// It gets its name when it is whole.
+	if _, err := os.Lstat(*out); err == nil {
+		return fmt.Errorf("%s is there already", *out)
+	}
+	part := *out + ".partial"
+	f, err := os.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	n, err := collect.Run(ctx, o, f)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
+	if err == nil {
+		err = os.Rename(part, *out)
+	}
 	if err != nil {
-		_ = os.Remove(*out)
+		_ = os.Remove(part)
 		return err
 	}
 	fmt.Printf("%d files in %s\nnext: xenolith-scan scan %s --type device\n", n, *out, *out)

@@ -155,6 +155,7 @@ jobs:
           ./xenolith-scan helpers | grep -o 'localhost/xenolith-scan-helpers:[0-9a-f]*' | head -1 > tag
           docker save "$(cat tag)" -o helpers.tar
       - name: Run the helpers from it
+        shell: bash # with pipefail
         run: go test ./internal/unpack -run 'Container|HelperImage|HelperModes' -v | tee out.txt && ! grep -q SKIP out.txt
       - name: SBOM and vulnerability scan of the helper image (fails on a high finding that has a fix)
         run: |

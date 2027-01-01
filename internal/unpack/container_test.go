@@ -2,6 +2,7 @@ package unpack
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -86,6 +87,50 @@ func TestContainerIsKilled(t *testing.T) {
 	name := cmd.Args[slices.Index(cmd.Args, "--name")+1]
 	if !strings.Contains(string(b), "kill "+name) {
 		t.Errorf("the container was not ended: %s", b)
+	}
+}
+
+// A scan that gets a signal doesn't leave its helpers behind.
+func TestStopContainers(t *testing.T) {
+	log := fakeRuntime(t, "exit 0\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := containerCommand(ctx, "", nil, "unblob")
+	name := cmd.Args[slices.Index(cmd.Args, "--name")+1]
+	StopContainers()
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "kill "+name) {
+		t.Errorf("not stopped: %s", b)
+	}
+	cancel()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, still := running.Load(name); !still {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("a helper that ended counts as running")
+		}
+	}
+}
+
+// Root reads another user's private file as that user: without capabilities it couldn't.
+func TestContainerUserForRoot(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("not root")
+	}
+	in := filepath.Join(t.TempDir(), "in")
+	if err := os.WriteFile(in, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		uid  int
+		mode os.FileMode
+		want string
+	}{{1000, 0o600, "1000:1000"}, {0, 0o600, "0:0"}, {0, 0o644, "65532:65532"}} {
+		if err := errors.Join(os.Chown(in, c.uid, c.uid), os.Chmod(in, c.mode)); err != nil {
+			t.Fatal(err)
+		}
+		if got := containerUser("docker", t.TempDir(), []string{in}); got[1] != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
 	}
 }
 

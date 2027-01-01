@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -25,6 +26,26 @@ func TestArgs(t *testing.T) {
 		if _, err := Args(o); err == nil {
 			t.Errorf("%+v was accepted", o)
 		}
+	}
+}
+
+// A tar that breaks off after a file which ends in zeros doesn't have its end for that.
+func TestCheckIsNotFooledByZeros(t *testing.T) {
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	_ = w.WriteHeader(&tar.Header{Name: "a", Mode: 0o644, Size: 4000, Typeflag: tar.TypeReg})
+	_, _ = w.Write(make([]byte, 4000))
+	_ = w.Close()
+	for cut, whole := range map[int]bool{0: true, 1024: false} {
+		f, err := os.Create(filepath.Join(t.TempDir(), "x.tar"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.Write(b.Bytes()[:b.Len()-cut])
+		if _, err := Check(f); (err == nil) != whole {
+			t.Errorf("%d bytes short: %v", cut, err)
+		}
+		_ = f.Close()
 	}
 }
 
@@ -92,20 +113,84 @@ func TestRun(t *testing.T) {
 	}
 }
 
-var changes = regexp.MustCompile(`(?:^|[\s;|&({])(?:rm|mv|cp|ln|dd|tee|chmod|chown|mkdir|touch|mktemp|curl|wget|nc|eval|kill|service|systemctl|-delete|-exec\w*|-fprint\w*)(?:\s|$)`)
+var redirect = regexp.MustCompile(`[^-\s]?>{1,2}\s*[^\s;)]+`)
 
-// What the script may do on somebody's appliance: no redirection into a file there, and no program that changes one.
-func TestScriptOnlyReads(t *testing.T) {
-	for i, line := range strings.Split(Script, "\n") {
+// writes runs a script where find, tar, head and id are the only programs there are, and lists what it
+// does beside reading: a file it opens, another program, an option of find's or a use of tar that changes something.
+func writes(t *testing.T, script string) (found []string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	for name, does := range map[string]string{"find": "echo /etc/hosts", "tar": "exec " + must(exec.LookPath("tar")) + ` "$@"`, "head": "read -r a; echo \"$a\"", "id": "echo 0"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!"+sh+"\necho \""+name+" $*\" >> '"+log+"'\n"+does+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(script, "\\\n", ""), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "#") {
 			continue
 		}
-		bare := strings.NewReplacer("2>/dev/null", "", ">/dev/null 2>&1", "", ">&2", "").Replace(line)
-		if strings.Contains(bare, ">") {
-			t.Errorf("line %d writes somewhere: %s", i+1, line)
+		for _, r := range redirect.FindAllString(line, -1) {
+			if !regexp.MustCompile(`^.?>\s*(?:/dev/null|&[123])$`).MatchString(r) {
+				found = append(found, "opens "+r)
+			}
 		}
-		if w := changes.FindString(bare); w != "" {
-			t.Errorf("line %d has %q: %s", i+1, w, line)
+		if p := regexp.MustCompile(`(?:^|[;|&({]|\bdo |\bthen )\s*(/\S+/\S+)`).FindStringSubmatch(line); p != nil {
+			found = append(found, "runs "+p[1])
 		}
+	}
+	if len(found) > 0 {
+		return found // and don't run it
+	}
+	cmd := exec.Command(sh, "-s", "--", dir)
+	cmd.Stdin, cmd.Env = strings.NewReader(script), []string{"PATH=" + dir}
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	if err := cmd.Run(); err != nil {
+		found = append(found, "ends with "+err.Error())
+	}
+	for _, line := range strings.Split(said.String(), "\n") {
+		if strings.Contains(line, "not found") {
+			found = append(found, line)
+		}
+	}
+	b, _ := os.ReadFile(log)
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "tar ") && line != "tar -cf - -T /dev/stdin" && line != "tar -cf /dev/null -T /dev/stdin" {
+			found = append(found, line)
+		}
+		if strings.HasPrefix(line, "find ") && regexp.MustCompile(` -(?:delete|exec|ok|fls|fprint)`).MatchString(line) {
+			found = append(found, line)
+		}
+	}
+	return found
+}
+
+func must(s string, _ error) string { return s }
+
+// What the script may do on somebody's appliance is read. CI compares a container's files before and after as well.
+func TestScriptOnlyReads(t *testing.T) {
+	if found := writes(t, Script); found != nil {
+		t.Errorf("the script does more than read: %q", found)
+	}
+	for _, more := range []string{"rm -rf /opt", "/bin/rm -rf /opt", "echo x > /etc/motd", "echo x >>/etc/motd", "sort -o /etc/passwd /dev/null",
+		"sed -i s/a/b/ /etc/hosts", "find /opt -fls /tmp/x", "find /opt -name x -delete", "tar -xf - -C /etc", "tar -cf /etc/x /bin", "reboot", "true | tee /etc/motd"} {
+		if writes(t, "say() { :; }\n"+more+"\n") == nil {
+			t.Errorf("%q passes for reading", more)
+		}
+	}
+}
+
+func TestTerminalIsLeftAlone(t *testing.T) {
+	var b bytes.Buffer
+	if n, err := (plain{&b}).Write([]byte("a\x1b]0;x\x07\tb\n")); n != 10 || err != nil || b.String() != "a?]0;x?\tb\n" {
+		t.Errorf("%d %v %q", n, err, b.String())
 	}
 }

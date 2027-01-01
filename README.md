@@ -272,16 +272,18 @@ It runs one shell script over your own `ssh`, with your `ssh` configuration and 
 The script only reads: it installs, writes and starts nothing, and its output is a tar of
 programs, shared libraries, Java, Python, .NET and Node.js packages, package databases, and
 license and notices files. It searches `/bin`, `/sbin`, `/lib*`, `/usr`, `/opt`, `/app` and
-`/firmware`, plus each `--path`, without crossing into other filesystems. It leaves out
-home directories, keys, certificates, logs, and files named like configuration. That is by
-name and place: **a program or package with a password written into it is still copied**, so
-treat the tar as confidential. Only the component list ever goes into a submission.
+`/firmware`, plus each `--path`, without crossing into other filesystems; it names those it
+leaves out, and the files it can't read. It doesn't take home directories, keys, certificates,
+logs, and files named like configuration, nor anything in a directory called `private`,
+`secrets`, `logs` or `backup`. That is by name and place: **a program or script with a
+password written into it is still copied**, and so is an executable file whose name says
+nothing of what it holds. Treat the tar as confidential. Only the component list ever goes into a submission.
 `find` and `tar` read every file it takes, which a small device will notice.
 
-The appliance needs `sh`, `find`, `grep`, `sort` and a `tar` that takes `-T`; BusyBox has them.
+The appliance needs `sh`, `find`, `head` and a `tar` that takes `-T`; BusyBox has them.
 Appliances that give you only a vendor's command line can't be read this way. Where `ssh` can't
-reach, `xenolith-scan collect --script` prints the script to run there by hand. Without root,
-files that only root can read are missing, and the command says so. `--ssh-option Port=2222` and
+reach, `xenolith-scan collect --script` prints the script to run there by hand; the tar is whole only if the script's last
+line is `collect: done`. Without root, files that only root can read are missing. `--ssh-option Port=2222` and
 the like go to `ssh`.
 
 ## Privacy and safety

@@ -1,12 +1,15 @@
 # xenolith-scan collect: writes a tar of an appliance's programs, libraries and package lists to
 # standard output. It reads only: it creates, changes and starts nothing on the appliance.
 # By hand:  sh collect.sh > /somewhere/else/appliance.tar
+# The tar is whole only if the last line on the screen is "collect: done".
 #
 # Taken: executables, shared libraries, Java, Python, .NET and Node.js packages, package databases, license
-# and notices files. Not taken: configuration, keys, logs, home directories and data.
+# and notices files. Not taken, as far as names tell: configuration, keys, certificates, logs, data, home directories.
 LC_ALL=C
 export LC_ALL
 say() { echo "collect: $*" >&2; }
+newline='
+'
 
 for tool in find tar; do
 	command -v "$tool" >/dev/null 2>&1 || { say "there is no $tool here"; exit 3; }
@@ -15,37 +18,97 @@ if ! echo /dev/null | tar -cf /dev/null -T /dev/stdin 2>/dev/null; then
 	say "this tar can't read a list of names (-T)"
 	exit 3
 fi
-[ "$(id -u 2>/dev/null)" = 0 ] || say "not running as root: what this user can't read is missing"
 
 # Package databases and what the system calls itself.
 databases() {
 	for p in /etc/os-release /usr/lib/os-release /etc/openwrt_release /etc/alpine-release /etc/debian_version /etc/redhat-release \
 		/etc/system-release /var/lib/dpkg/status /var/lib/dpkg/status.d /var/lib/rpm /usr/lib/sysimage/rpm /var/lib/pacman/local \
 		/lib/apk/db/installed /usr/lib/apk/db/installed /usr/lib/opkg/status /usr/lib/opkg/info /var/lib/opkg/status /opt/var/lib/opkg/status; do
-		[ -e "$p" ] && find "$p" -type f 2>/dev/null
+		[ -e "$p" ] && find "$p" -type f ! -path "*$newline*" ! -path '*\\*'
 	done
 }
 
-# Each place is searched within its own filesystem, so network shares and /proc below it stay out.
-programs() {
-	for d in /bin /sbin /lib /lib32 /lib64 /usr /opt /app /firmware "$@"; do
+# The wanted files below one directory, within its own filesystem, so network shares and /proc stay out. A name with a
+# line break would read as two names, and a backslash means something to some tars: neither is taken.
+wanted() {
+	find "$1" -xdev \( -type d ! -path "$1" \( -name proc -o -name sys -o -name .ssh -o -name .gnupg -o -name .git -o -name private \
+		-o -name secrets -o -name logs -o -name backup -o -name backups \) -prune \) -o \( -type f ! -path "*$newline*" ! -path '*\\*' \
+		! -iname '*.key' ! -iname '*.pem' ! -iname '*.p12' ! -iname '*.pfx' ! -iname '*.jks' ! -iname '*.keystore' ! -iname '*.crt' ! -iname '*.cer' \
+		! -iname '*.der' ! -iname '*.csr' ! -iname '*.ppk' ! -iname '*.kdb' ! -iname '*.kdbx' ! -iname '*.lic' ! -iname 'license*.dat' ! -iname 'id_*' \
+		! -iname '*.htpasswd' ! -iname '*.pgpass' ! -iname '*.netrc' ! -iname '.env*' ! -iname '*.env' \
+		\( -name '*.so' -o -name '*.so.*' -o -name '*.ko' -o -name '*.ko.*' -o -iname '*.jar' -o -iname '*.war' -o -iname '*.ear' \
+		-o -iname '*.dll' -o -iname '*.exe' -o -name '*.deps.json' -o -name '*.whl' -o -name METADATA -o -name PKG-INFO -o -name '*.gemspec' \
+		-o -name package.json -o -name package-lock.json -o -name composer.lock -o -name installed.json -o -name '*.asar' -o -name '*.min.js' \
+		-o -iname '*license*' -o -iname '*licence*' -o -iname '*notice*' -o -iname 'copying*' -o -iname '*copyright*' -o -iname '*third*party*' \
+		-o -name '*.cdx.json' -o -name '*.spdx.json' -o -name '*.spdx' \
+		-o \( -perm -100 ! -iname '*.conf' ! -iname '*.config' ! -iname '*.cfg' ! -iname '*.cnf' ! -iname '*.ini' ! -iname '*.yaml' ! -iname '*.yml' \
+		! -iname '*.json' ! -iname '*.xml' ! -iname '*.toml' ! -iname '*.properties' ! -iname '*.txt' ! -iname '*.csv' ! -iname '*.log' ! -iname '*.bak' \
+		! -iname '*.sql' ! -iname '*.db' ! -iname '*.sqlite*' ! -iname '*.dump' ! -iname '*passw*' ! -iname '*credential*' ! -iname '*secret*' \) \) -print \)
+}
+if ! wanted /dev/null >/dev/null 2>&1; then
+	say "this find lacks an option that the search needs"
+	exit 3
+fi
+
+# The usual places, by their real paths: /bin is often /usr/bin, and /opt a link to another disk.
+places="/bin /sbin /lib /lib32 /lib64 /usr /opt /app /firmware"
+usual() {
+	for d in $places; do
 		[ -d "$d" ] || continue
-		[ -L "$d" ] && case " $* " in *" $d "*) ;; *) continue ;; esac
-		find "$d" -xdev \( -type d \( -name proc -o -name sys -o -name .ssh -o -name .gnupg -o -name .git -o -name private -o -name secrets -o -name logs -o -name backup -o -name backups \) -prune \) -o \
-			\( -type f ! -name '*.key' ! -name '*.pem' ! -name '*.p12' ! -name '*.pfx' ! -name '*.jks' ! -name '*.keystore' ! -name 'id_rsa*' ! -name 'id_ed25519*' ! -name 'id_ecdsa*' \
-			! -name '*.log' ! -name '*.conf' ! -name '*.cfg' ! -name '*.ini' ! -name '*.env' ! -name '.env*' ! -name '*.bak' ! -name '*.sql' \
-			\( -perm -100 -o -name '*.so' -o -name '*.so.*' -o -name '*.ko' -o -name '*.ko.*' -o -name '*.jar' -o -name '*.war' -o -name '*.ear' \
-			-o -name '*.dll' -o -name '*.exe' -o -name '*.deps.json' -o -name '*.whl' -o -name 'METADATA' -o -name 'PKG-INFO' -o -name '*.gemspec' \
-			-o -name package.json -o -name package-lock.json -o -name composer.lock -o -name installed.json -o -name '*.asar' -o -name '*.min.js' \
-			-o -iname '*license*' -o -iname '*licence*' -o -iname '*notice*' -o -iname 'copying*' -o -iname '*copyright*' -o -iname '*third*party*' \
-			-o -name '*.cdx.json' -o -name '*.spdx.json' -o -name '*.spdx' \) -print \) 2>/dev/null
+		real=$(cd -P "$d" 2>/dev/null && pwd -P) || { say "can't open $d"; continue; }
+		if [ "$real" != "$d" ]; then
+			for other in $places; do
+				case "$real/" in "$other"/*) continue 2 ;; esac
+			done
+		fi
+		wanted "$real"
+		mounts "$real"
 	done
 }
+
+# Says which filesystems below a directory the search leaves out.
+mounts() {
+	[ -r /proc/mounts ] || return 0
+	while read -r _ at _; do
+		case "$at" in "$1"/*) say "not searched: $at is a filesystem of its own (--path $at takes it)" ;; esac
+	done </proc/mounts
+}
+
+[ "$(id -u 2>/dev/null)" = 0 ] || say "not running as root: what this user can't read is missing"
+for d in "$@"; do
+	real=$(cd -P "$d" 2>/dev/null && pwd -P) || { say "--path $d: no such directory, or it can't be opened"; exit 5; }
+	[ -n "$(wanted "$real" 2>/dev/null | head -n 1)" ] || { say "--path $d: nothing in it to take"; exit 5; }
+done
 
 say "reading programs, libraries and package lists"
-# A line that isn't an absolute path is the rest of a name with a line break in it.
-{ databases; programs "$@"; } | grep '^/' | sort -u | tar -cf - -T /dev/stdin 2>/dev/null
-code=$?
-# 1 is "some file could not be read or changed meanwhile", which a running system always has.
-[ "$code" -le 1 ] || { say "tar ended with $code"; exit 4; }
-say "done"
+# The tar goes to the real standard output; what find and tar complain about comes through the pipe, and is counted.
+exec 3>&1
+{
+	{
+		databases
+		usual
+		for d in "$@"; do
+			real=$(cd -P "$d" && pwd -P) && wanted "$real" && mounts "$real"
+		done
+	} | tar -cf - -T /dev/stdin >&3
+	echo "tar ended with $?"
+} 2>&1 | {
+	lines=0
+	code=9
+	while IFS= read -r line; do
+		case "$line" in
+		"tar ended with "*) code=${line##* } ;;
+		"collect: "*) echo "$line" >&2 ;;
+		*"emoving leading"*) ;;
+		*)
+			lines=$((lines + 1))
+			[ "$lines" -gt 10 ] || say "$line"
+			;;
+		esac
+	done
+	[ "$lines" -le 10 ] || say "and $((lines - 10)) more lines like these"
+	[ "$lines" = 0 ] || say "what these lines name is missing from the tar"
+	# 1 and 2: a file couldn't be read, or changed or went away meanwhile. It is named above.
+	[ "$code" -le 2 ] || { say "tar ended with $code"; exit 4; }
+	say "done"
+}
