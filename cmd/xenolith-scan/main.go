@@ -254,12 +254,19 @@ func parseBytes(s string) (int64, error) {
 }
 
 func isImageRef(s string) bool {
-	for _, p := range []string{"registry:", "docker:", "podman:", "containerd:", "oci-archive:", "oci-dir:", "docker-archive:", "singularity:"} {
-		if strings.HasPrefix(s, p) {
-			return true
-		}
+	from, _ := detect.SplitImageRef(s)
+	return from != ""
+}
+
+// publicImageRef gives an image's name, and the reference as it goes into the submission:
+// an image in a file or directory is named without the path it has on this machine.
+func publicImageRef(ref string) (name, public string) {
+	from, name := detect.SplitImageRef(ref)
+	switch from {
+	case "oci-archive", "oci-dir", "docker-archive", "singularity":
+		name = filepath.Base(filepath.Clean(name))
 	}
-	return false
+	return name, from + ":" + name
 }
 
 func scanOne(artifact, out string, f scanFlags, pack *fingerprint.Pack) error {
@@ -287,13 +294,14 @@ func scanOne(artifact, out string, f scanFlags, pack *fingerprint.Pack) error {
 	var rep *detect.Report
 	var guess identity.Guess
 	if isImageRef(artifact) {
+		imageName, public := publicImageRef(artifact)
 		logf("cataloging container image " + artifact + " (Syft; this is the one scan that may use the network)")
 		r, src, err := detect.RunImage(ctx, artifact, opts)
 		if err != nil {
 			return err
 		}
 		rep = r
-		scan.Artifact, scan.ArtifactKind = artifact, "image"
+		scan.Artifact, scan.ArtifactKind = public, "image"
 		if src.Metadata != nil {
 			if b, err := json.Marshal(src.Metadata); err == nil {
 				var m struct {
@@ -302,16 +310,16 @@ func scanOne(artifact, out string, f scanFlags, pack *fingerprint.Pack) error {
 				}
 				if json.Unmarshal(b, &m) == nil {
 					if m.ManifestDigest != "" {
-						scan.Artifact = artifact + "@" + m.ManifestDigest
+						scan.Artifact = public + "@" + m.ManifestDigest
 					}
-					guess = identity.FromTrees(nil, artifact, m.Labels)
+					guess = identity.FromTrees(nil, imageName, m.Labels)
 				}
 			}
 		}
 		if guess.Product == "" {
-			guess = identity.FromTrees(nil, strings.TrimPrefix(artifact, "registry:"), nil)
+			guess = identity.FromTrees(nil, imageName, nil)
 		}
-		scan.Containers = []string{artifact + " (container image, cataloged in place)"}
+		scan.Containers = []string{public + " (container image, cataloged in place)"}
 	} else {
 		info, err := os.Stat(artifact)
 		if err != nil {

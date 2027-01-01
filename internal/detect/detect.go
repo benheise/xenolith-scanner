@@ -195,11 +195,31 @@ func runSyft(ctx context.Context, tree string, parallelism int) (s *sbom.SBOM, e
 	return syft.CreateSBOM(ctx, src, cfg)
 }
 
+// imageSources are the places an image can be read from, as a reference's prefix names them.
+var imageSources = []string{"registry", "docker", "podman", "containerd", "oci-archive", "oci-dir", "docker-archive", "singularity"}
+
+// SplitImageRef takes "docker:nginx:1.29" apart into where the image is and what it is called.
+// Without one of the prefixes it isn't an image reference, and from is empty.
+func SplitImageRef(ref string) (from, name string) {
+	for _, s := range imageSources {
+		if rest, ok := strings.CutPrefix(ref, s+":"); ok && rest != "" {
+			return s, rest
+		}
+	}
+	return "", ref
+}
+
 // RunImage catalogs a container image reference with Syft alone (the image is not
 // unpacked to disk, so the fingerprint layer does not run on it).
+// Syft's library, unlike its command line, takes "docker:nginx" for an image of that name.
 func RunImage(ctx context.Context, ref string, opts Options) (*Report, source.Description, error) {
 	start := time.Now()
-	src, err := syft.GetSource(ctx, ref, syft.DefaultGetSourceConfig())
+	from, name := SplitImageRef(ref)
+	get := syft.DefaultGetSourceConfig()
+	if from != "" {
+		get = get.WithSources(from)
+	}
+	src, err := syft.GetSource(ctx, name, get)
 	if err != nil {
 		return nil, source.Description{}, err
 	}
